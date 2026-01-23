@@ -12,7 +12,6 @@ import {
   MdDescription, MdOutlineDescription,
   MdAssessment, MdOutlineAssessment
 } from 'react-icons/md';
-import heroBackground from '../assets/backgrounds/light-background.png';
 import cardBackground from '../assets/backgrounds/card bg.jpg';
 import wexLogoWhite from '../assets/wex_logo_white.svg';
 import wexLogoRed from '../assets/wex_logo_red.svg';
@@ -92,14 +91,11 @@ const BenefitsDashboardDraftV2_3 = () => {
     <div className="min-h-screen bg-gradient-to-b from-[#FDFDFF] to-[#F0F4FF]">
       {/* HERO SECTION - Contains Nav + Accounts + extends behind content */}
       <section className="relative">
-        {/* Background Image - Extended to overlap with content below */}
+        {/* Background Gradient - Extended to overlap with content below */}
         <div 
           className="absolute inset-0 z-0 h-[520px]"
           style={{
-            backgroundImage: `url(${heroBackground})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat',
+            background: 'linear-gradient(135deg, #F8FAFF 0%, #EDF1FF 50%, #E8EDFF 100%)',
           }}
         />
         

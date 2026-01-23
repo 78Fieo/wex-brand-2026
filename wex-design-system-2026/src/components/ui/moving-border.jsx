@@ -217,11 +217,7 @@ export function AIGlowBorder({
       behindGlowSize: "h-40 w-40",
       behindGlowOpacity: 0.3,
     },
-  };
-
-  const config = glowConfig[glowIntensity];
-
-  return (
+  };  const config = glowConfig[glowIntensity];  return (
     <div className={cn("relative", containerClassName)}>
       {/* Behind-card glow layer - follows the moving gradient, extends to affect nearby cards */}
       {showBehindGlow && (
@@ -254,9 +250,7 @@ export function AIGlowBorder({
             </MovingBorder>
           </div>
         </div>
-      )}
-
-      <Component
+      )}      <Component
         className={cn(
           "bg-transparent relative p-[2px] overflow-hidden group"
         )}
@@ -305,9 +299,7 @@ export function AIGlowBorder({
               }}
             />
           </MovingBorder>
-        </div>
-
-        {/* Secondary glow trail for depth */}
+        </div>        {/* Secondary glow trail for depth */}
         <div
           className="absolute inset-0"
           style={{ borderRadius: `calc(${borderRadius} * 0.96)` }}
@@ -328,9 +320,7 @@ export function AIGlowBorder({
               }}
             />
           </MovingBorder>
-        </div>
-
-        {/* Content */}
+        </div>        {/* Content */}
         <div
           className={cn(
             "relative w-full h-full bg-white",
@@ -346,4 +336,3 @@ export function AIGlowBorder({
     </div>
   );
 }
-

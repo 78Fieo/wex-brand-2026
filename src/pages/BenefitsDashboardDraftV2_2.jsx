@@ -6,7 +6,6 @@ import {
   Upload, Lock, Apple, Check, X, AlertCircle, Wallet,
   Calendar, Clock
 } from 'lucide-react';
-import heroBackground from '../assets/backgrounds/light-background.png';
 import cardBackground from '../assets/backgrounds/card bg.jpg';
 
 const AccountMiniCard = ({ name, balance, unusedYear, unusedAmount, deadline, daysRemaining }) => {
@@ -86,10 +85,7 @@ const BenefitsDashboardDraftV2_2 = () => {
         <div 
           className="absolute inset-0 z-0"
           style={{
-            backgroundImage: `url(${heroBackground})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat',
+            background: 'linear-gradient(135deg, #F8FAFF 0%, #EDF1FF 50%, #E8EDFF 100%)',
           }}
         />
         

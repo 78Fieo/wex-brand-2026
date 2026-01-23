@@ -18,6 +18,16 @@ import BenefitsDashboardV6 from './pages/BenefitsDashboardV6'
 import Homepage from './pages/Homepage'
 import DraftsIndex from './pages/DraftsIndex'
 import WexViewNavigator from './components/ui/WexViewNavigator'
+// Exploration pages
+import ExplorationsIndex from './pages/explorations/ExplorationsIndex'
+import ConceptTimeline from './pages/explorations/ConceptTimeline'
+import ConceptSplitCanvas from './pages/explorations/ConceptSplitCanvas'
+import ConceptReasoningEngine from './pages/explorations/ConceptReasoningEngine'
+import ConceptCardStack from './pages/explorations/ConceptCardStack'
+import ConceptCommandCenter from './pages/explorations/ConceptCommandCenter'
+import AdaptiveFlowFullscreen from './pages/AdaptiveFlowFullscreen'
+import HeroDashboardHomepageMock from './pages/HeroDashboardHomepageMock'
+import BenefitsDashboardV5_1_OpenLoops from './pages/BenefitsDashboardV5_1_OpenLoops'
 import './index.css'
 // PrimeReact Icons
 import 'primeicons/primeicons.css'
@@ -30,6 +40,7 @@ const App = () => {
 
   const views = [
     { id: 'drafts-index', label: 'All Drafts' },
+    { id: 'explorations', label: 'Explorations' },
     { id: 'homepage', label: 'Homepage' },
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'draft', label: 'New Draft' },
@@ -45,13 +56,40 @@ const App = () => {
     { id: 'draft-v5-1', label: 'V5.1 Morphing' },
     { id: 'draft-v5-2', label: 'V5.2 Refined' },
     { id: 'draft-v6', label: 'V6 Segment' },
-    { id: 'design-system', label: 'Design System' }
+    { id: 'design-system', label: 'Design System' },
+    // Exploration concepts
+    { id: 'exploration-timeline', label: 'Timeline' },
+    { id: 'exploration-split-canvas', label: 'Split Canvas' },
+    { id: 'exploration-reasoning-engine', label: 'Reasoning Engine' },
+    { id: 'exploration-card-stack', label: 'Card Stack' },
+    { id: 'exploration-command-center', label: 'Command Center' },
+    { id: 'assistant-fullscreen', label: 'Assistant (Fullscreen)' },
+    { id: 'hero-mock', label: 'Hero Dashboard Mock' },
+    { id: 'draft-v5-1-openloops', label: 'Adaptive Flow (Open Loops)' },
   ]
 
   const renderView = () => {
     switch (view) {
       case 'drafts-index':
         return <DraftsIndex onViewChange={setView} />
+      case 'explorations':
+        return <ExplorationsIndex onViewChange={setView} />
+      case 'exploration-timeline':
+        return <ConceptTimeline onViewChange={setView} />
+      case 'exploration-split-canvas':
+        return <ConceptSplitCanvas onViewChange={setView} />
+      case 'exploration-reasoning-engine':
+        return <ConceptReasoningEngine onViewChange={setView} />
+      case 'exploration-card-stack':
+        return <ConceptCardStack onViewChange={setView} />
+      case 'exploration-command-center':
+        return <ConceptCommandCenter onViewChange={setView} />
+      case 'assistant-fullscreen':
+        return <AdaptiveFlowFullscreen onViewChange={setView} />
+      case 'hero-mock':
+        return <HeroDashboardHomepageMock />
+      case 'draft-v5-1-openloops':
+        return <BenefitsDashboardV5_1_OpenLoops onViewChange={setView} />
       case 'homepage':
         return <Homepage />
       case 'dashboard':

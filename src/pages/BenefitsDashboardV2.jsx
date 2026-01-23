@@ -7,12 +7,8 @@ import {
   Upload, Lock, Apple, Check, X, AlertCircle, Wallet,
   Calendar, Clock, Users
 } from 'lucide-react';
-import heroBackground from '../assets/backgrounds/light-background.png';
 import cardBackground from '../assets/backgrounds/card bg.jpg';
 
-// #region agent log
-fetch('http://127.0.0.1:7242/ingest/0c1ff324-502a-4b7b-a07a-810bbf9dfca8',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'BenefitsDashboardV2.jsx:TOP',message:'Module loaded - checking imports',data:{hasUsers: typeof Users !== 'undefined', hasWexDashboardShellV2: typeof WexDashboardShellV2 !== 'undefined', hasHeroBackground: !!heroBackground, hasCardBackground: !!cardBackground},timestamp:Date.now(),sessionId:'debug-session',hypothesisId:'A,B,C'})}).catch(()=>{});
-// #endregion
 
 // Animation Variants - Subtle, refined
 const fadeInUp = {
@@ -145,14 +141,11 @@ const BenefitsDashboardV2 = () => {
 
       {/* HERO SECTION - Inspired by iridescent glassmorphism design */}
       <section className="relative overflow-hidden">
-        {/* Background Image with gradient overlay */}
+        {/* Background gradient */}
         <div 
           className="absolute inset-0 z-0"
           style={{
-            backgroundImage: `url(${heroBackground})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center top',
-            backgroundRepeat: 'no-repeat',
+            background: 'linear-gradient(135deg, #F8FAFF 0%, #EDF1FF 50%, #E8EDFF 100%)',
           }}
         />
         {/* Subtle gradient overlay for depth */}

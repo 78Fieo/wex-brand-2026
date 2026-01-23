@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Sparkles, Palette, FileEdit, Home, LayoutDashboard, 
-  Layers, ArrowRight, Zap
+  Layers, ArrowRight, Zap, FlaskConical, Eye, MessageSquare, Clock
 } from 'lucide-react';
 import wexLogo from '../assets/wex_logo_red.svg';
 
@@ -12,6 +12,13 @@ import wexLogo from '../assets/wex_logo_red.svg';
 const DraftsIndex = ({ onViewChange }) => {
   // Featured concepts - larger, more prominent cards
   const concepts = [
+    { 
+      id: 'explorations', 
+      label: 'Chat Explorations', 
+      description: '5 unique agentic chat concepts: Timeline, Split Canvas, Reasoning Engine, Card Stack, Command Center',
+      icon: FlaskConical,
+      gradient: 'from-[#F59E0B] to-[#DC2626]'
+    },
     { 
       id: 'draft-v2', 
       label: 'Hero Dashboard', 
@@ -34,11 +41,32 @@ const DraftsIndex = ({ onViewChange }) => {
       gradient: 'from-[#C8102E] to-[#FF032B]'
     },
     { 
+      id: 'assistant-fullscreen', 
+      label: 'Assistant (Fullscreen)', 
+      description: 'Full-screen chat takeover with scripted reactive workflows for user testing',
+      icon: MessageSquare,
+      gradient: 'from-[#172DA1] to-[#C8102E]'
+    },
+    { 
+      id: 'draft-v5-1-openloops', 
+      label: 'Adaptive Flow (Open Loops)', 
+      description: 'Resume-friendly adaptive flow with open loops inbox and workflow pickup',
+      icon: Clock,
+      gradient: 'from-[#1C6EFF] to-[#172DA1]'
+    },
+    { 
       id: 'design-system', 
       label: 'Design System', 
       description: 'Component library and design tokens reference',
       icon: Palette,
       gradient: 'from-[#00C48C] to-[#1C6EFF]'
+    },
+    { 
+      id: 'hero-mock', 
+      label: 'Hero Dashboard Mock', 
+      description: 'Lo-fi mock using Hero Dashboard + Smart Assistant data',
+      icon: Eye,
+      gradient: 'from-[#5D688C] to-[#172DA1]'
     },
   ];
 

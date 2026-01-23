@@ -9,6 +9,18 @@ npm install
 npm run dev
 ```
 
+## WEX AI Gateway (Local Prototype)
+
+The chat can call the WEX AI Gateway directly from the browser. Add these env vars in a local `.env` file:
+
+```
+VITE_WEX_AI_GATEWAY_KEY=your_gateway_key_here
+VITE_WEX_AI_GATEWAY_URL=https://aips-ai-gateway.dev.ai-platform.int.wexfabric.com/v1/chat/completions
+VITE_WEX_AI_MODEL=bedrock-claude-sonnet-4-v1
+```
+
+If `VITE_WEX_AI_GATEWAY_KEY` is missing, the chat falls back to local heuristics.
+
 ## Troubleshooting in Bolt.new
 
 If the preview isn't loading:
@@ -44,4 +56,6 @@ If the preview isn't loading:
 - `npm run build` - Build for production
 - `npm run preview` - Preview production build
 - `npm run tokens:extract` - Extract design tokens
+
+
 

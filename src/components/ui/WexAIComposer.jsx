@@ -1,5 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Sparkles, Mic, Paperclip, Send, X, ArrowRight } from "lucide-react";
+import { JSONUIProvider, Renderer, flatToTree } from "@json-render/react";
+import { jsonRenderRegistry } from "../json-render/registry";
+import { UI_CARD_EXAMPLES, getUiCardId } from "../json-render/examples";
+import { callWexAIGateway } from "../../lib/wex-ai-gateway";
+import { buildAgentMessages } from "../../lib/llm/agent-prompts";
 
 /**
  * WexAIComposer - ChatGPT-style AI input with intent detection
@@ -75,6 +80,32 @@ function buildAssistantReply(intent) {
   }
 }
 
+function normalizeAgentResponse(payload) {
+  const text =
+    typeof payload?.text === "string" && payload.text.trim().length > 0
+      ? payload.text.trim()
+      : "I'm here to help with claims, balances, cards, or life events. What would you like to do?";
+  const actions = Array.isArray(payload?.actions)
+    ? payload.actions.filter((action) => typeof action === "string")
+    : [];
+
+  let uiCardTree = null;
+  if (Array.isArray(payload?.uiCard)) {
+    uiCardTree = flatToTree(payload.uiCard);
+  } else if (payload?.uiCard?.root && payload?.uiCard?.elements) {
+    uiCardTree = payload.uiCard;
+  }
+
+  return { text, actions, uiCardTree };
+}
+
+function buildLocalResponse(text) {
+  const detected = detectIntent(text);
+  const reply = buildAssistantReply(detected);
+  const uiCardId = getUiCardId(text, detected);
+  return { text: reply.text, actions: reply.actions, uiCardId };
+}
+
 const INTENT_LABELS = {
   file_claim: "Filing a claim",
   claim_status: "Claim status",
@@ -92,9 +123,37 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
   const [value, setValue] = useState("");
   const [openThread, setOpenThread] = useState(false);
   const [messages, setMessages] = useState([]);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const intent = useMemo(() => detectIntent(value), [value]);
   const intentLabel = INTENT_LABELS[intent] || "General help";
+
+  // #region agent log
+  fetch('http://127.0.0.1:7242/ingest/0c1ff324-502a-4b7b-a07a-810bbf9dfca8',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:'debug-session',runId:'run1',hypothesisId:'B',location:'src/components/ui/WexAIComposer.jsx:98',message:'WexAIComposer render',data:{intent,intentLabel,hasMessages:messages.length},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
+
+  const appendAssistantMessage = useCallback((text) => {
+    setMessages((m) => [...m, { role: "assistant", text }]);
+    setOpenThread(true);
+  }, []);
+
+  const jsonActionHandlers = useMemo(
+    () => ({
+      submit_form: (params = {}) => {
+        const summary = typeof params.summary === "string" ? params.summary : "Form submitted";
+        appendAssistantMessage(`Noted. ${summary}.`);
+      },
+      open_details: (params = {}) => {
+        const summary = typeof params.summary === "string" ? params.summary : "Opening details view";
+        appendAssistantMessage(summary);
+      },
+      confirm_action: (params = {}) => {
+        const summary = typeof params.summary === "string" ? params.summary : "Confirmed";
+        appendAssistantMessage(`Confirmed. ${summary}.`);
+      },
+    }),
+    [appendAssistantMessage]
+  );
 
   // Context-aware chips based on JTBD
   const chips = useMemo(
@@ -109,20 +168,54 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
     []
   );
 
-  function submit(text) {
+  async function submit(text) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || isGenerating) return;
 
-    const detected = detectIntent(trimmed);
-    const reply = buildAssistantReply(detected);
-
-    setMessages((m) => [
-      ...m,
-      { role: "user", text: trimmed },
-      { role: "assistant", text: reply.text, actions: reply.actions },
-    ]);
-    setOpenThread(true);
     setValue("");
+    setOpenThread(true);
+    setMessages((m) => [...m, { role: "user", text: trimmed }]);
+
+    const apiKey = import.meta.env.VITE_WEX_AI_GATEWAY_KEY || "";
+    if (!apiKey) {
+      const fallback = buildLocalResponse(trimmed);
+      setMessages((m) => [
+        ...m,
+        { role: "assistant", text: fallback.text, actions: fallback.actions, uiCardId: fallback.uiCardId },
+      ]);
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const history = messages.slice(-6).map((message) => ({
+        role: message.role,
+        content: message.text,
+      }));
+      const gatewayMessages = buildAgentMessages({ input: trimmed, history });
+      const result = await callWexAIGateway({ messages: gatewayMessages, apiKey });
+      const normalized = normalizeAgentResponse(result?.parsed || {});
+
+      setMessages((m) => [
+        ...m,
+        {
+          role: "assistant",
+          text: normalized.text,
+          actions: normalized.actions,
+          uiCardTree: normalized.uiCardTree,
+        },
+      ]);
+    } catch (error) {
+      const fallback = buildLocalResponse(trimmed);
+      setMessages((m) => [
+        ...m,
+        { role: "assistant", text: fallback.text, actions: fallback.actions, uiCardId: fallback.uiCardId },
+      ]);
+    } finally {
+      setIsGenerating(false);
+    }
+
+    return;
   }
 
   function handleChipClick(prompt) {
@@ -192,11 +285,11 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                 </button>
                 <button
                   onClick={() => submit(value)}
-                  disabled={!value.trim()}
+                  disabled={!value.trim() || isGenerating}
                   className="bg-gradient-to-br from-[#2E0055] via-[#172DA1] to-[#C8102E] text-white px-4 py-2 rounded-xl font-bold text-sm hover:opacity-90 hover:shadow-lg hover:shadow-[#C8102E]/30 transition-all duration-200 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed ml-1"
                 >
                   <Send size={13} />
-                  <span className="hidden md:inline">Ask</span>
+                  <span className="hidden md:inline">{isGenerating ? "Thinking" : "Ask"}</span>
                 </button>
               </div>
             </div>
@@ -250,14 +343,29 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
           </div>
 
           <div className="space-y-4 max-h-[300px] overflow-y-auto">
-            {messages.slice(-4).map((m, idx) => (
-              <div key={idx} className={m.role === "user" ? "pl-4 border-l-2 border-[#E1E8FF]" : ""}>
+            {messages.slice(-4).map((m, idx) => {
+              const cardTree = m.uiCardTree || (m.uiCardId && UI_CARD_EXAMPLES[m.uiCardId]);
+
+              return (
+                <div key={idx} className={m.role === "user" ? "pl-4 border-l-2 border-[#E1E8FF]" : ""}>
                 {m.role === "user" && (
                   <p className="text-[10px] font-bold uppercase tracking-widest text-[#7A87B2] mb-1">You</p>
                 )}
                 <div className={`text-sm leading-relaxed ${m.role === "user" ? "text-[#172DA1] font-medium" : "text-[#5D688C]"}`}>
                   {m.text}
                 </div>
+
+                {m.role === "assistant" && cardTree && (
+                  <div className="mt-3">
+                    <JSONUIProvider
+                      registry={jsonRenderRegistry}
+                      initialData={{}}
+                      actionHandlers={jsonActionHandlers}
+                    >
+                      <Renderer tree={cardTree} registry={jsonRenderRegistry} />
+                    </JSONUIProvider>
+                  </div>
+                )}
 
                 {m.role === "assistant" && m.actions && (
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -272,8 +380,9 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                     ))}
                   </div>
                 )}
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
