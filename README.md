@@ -19,7 +19,30 @@ VITE_WEX_AI_GATEWAY_URL=https://aips-ai-gateway.dev.ai-platform.int.wexfabric.co
 VITE_WEX_AI_MODEL=bedrock-claude-sonnet-4-v1
 ```
 
-If `VITE_WEX_AI_GATEWAY_KEY` is missing, the chat falls back to local heuristics.
+Set `VITE_LLM_PROVIDER=wex` to use the gateway; if `VITE_WEX_AI_GATEWAY_KEY` is missing, the chat falls back to local heuristics.
+
+### Using OpenRouter
+
+Default model is `minimax/minimax-m2.5`. To use [OpenRouter](https://openrouter.ai):
+
+```
+VITE_LLM_PROVIDER=wex
+VITE_WEX_AI_GATEWAY_KEY=your_openrouter_api_key
+VITE_WEX_AI_GATEWAY_URL=https://openrouter.ai/api/v1/chat/completions
+VITE_WEX_AI_MODEL=minimax/minimax-m2.5
+```
+
+Omit `VITE_WEX_AI_MODEL` to use the default, or set it to any OpenRouter model slug (e.g. `openai/gpt-4o`).
+
+To confirm which model was used: in development, open the browser console for `[WEX AI] request: model=… → response: model=…`. The composer footer shows "Using: &lt;model&gt;" after the first successful gateway response.
+
+To test **raw model latency** (no app, no React), run from the project root:
+
+```bash
+npm run test:gateway-latency
+```
+
+This script reads your `.env`, sends a single minimal request to the gateway, and prints total time (ms), response model, and token counts. Use it to see if slowness is from the API vs. the app.
 
 ## Troubleshooting in Bolt.new
 

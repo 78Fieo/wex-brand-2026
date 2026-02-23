@@ -4,7 +4,7 @@
     "extractedAt": "2025-12-19T00:00:00.000Z",
     "notes": "Brand exploration theme tokens extracted from Tailwind config, CSS variables, and component usage patterns. This represents the 2026 brand evolution with a glass/gradient-forward aesthetic."
   },
-  "modes": ["light"],
+  "modes": ["light", "dark"],
   "palette": {
     "brand": {
       "red": {
@@ -53,6 +53,19 @@
       "surfaceHover": "#F0F4FF",
       "surfaceHover.hsl": "hsl(224, 100%, 97%)"
     },
+    "gray": {
+      "50": "#F9FAFB",
+      "100": "#F3F4F6",
+      "200": "#E5E7EB",
+      "300": "#D1D5DB",
+      "400": "#9CA3AF",
+      "500": "#6B7280",
+      "600": "#4B5563",
+      "700": "#374151",
+      "800": "#1F2937",
+      "900": "#111827",
+      "950": "#030712"
+    },
     "accent": {
       "success": "#00C48C",
       "success.hsl": "hsl(160, 100%, 38%)",
@@ -66,14 +79,28 @@
   },
   "semantic": {
     "background": {
-      "page": "#FDFDFF",
-      "page.hsl": "hsl(240, 100%, 99%)",
-      "section": "#F5F8FF",
-      "section.hsl": "hsl(220, 100%, 98%)",
-      "card": "#FFFFFF",
-      "card.hsl": "hsl(0, 0%, 100%)",
-      "overlay": "rgba(255, 255, 255, 0.95)",
-      "glassTint": "rgba(255, 255, 255, 0.5)",
+      "light": {
+        "page": "#FDFDFF",
+        "page.hsl": "hsl(240, 100%, 99%)",
+        "section": "#F5F8FF",
+        "section.hsl": "hsl(220, 100%, 98%)",
+        "card": "#FFFFFF",
+        "card.hsl": "hsl(0, 0%, 100%)",
+        "overlay": "rgba(255, 255, 255, 0.95)",
+        "glassTint": "rgba(255, 255, 255, 0.5)"
+      },
+      "dark": {
+        "page": "#0A0612",
+        "page.hsl": "hsl(262, 50%, 5%)",
+        "section": "#120D1E",
+        "section.hsl": "hsl(258, 38%, 8%)",
+        "card": "#1A1428",
+        "card.hsl": "hsl(255, 32%, 12%)",
+        "elevated": "#221A35",
+        "elevated.hsl": "hsl(256, 33%, 15%)",
+        "overlay": "rgba(10, 6, 18, 0.95)",
+        "glassTint": "rgba(30, 16, 90, 0.4)"
+      },
       "scrollbarTrack": "#F0F4FF",
       "heroGradient": "linear-gradient(to bottom right, #2E0055, #172DA1, #C8102E)",
       "lightGradient": "linear-gradient(to bottom, #FDFDFF, #F0F4FF)",
@@ -96,27 +123,50 @@
       "cardGradient": "linear-gradient(135deg, #FFFFFF, #F5F8FF)"
     },
     "text": {
-      "primary": "#172DA1",
-      "primary.hsl": "hsl(230, 77%, 36%)",
-      "secondary": "#5D688C",
-      "secondary.hsl": "hsl(228, 20%, 46%)",
-      "muted": "#7A87B2",
-      "muted.hsl": "hsl(227, 26%, 59%)",
-      "disabled": "#B1C0EE",
-      "disabled.hsl": "hsl(222, 62%, 81%)",
+      "light": {
+        "primary": "#172DA1",
+        "primary.hsl": "hsl(230, 77%, 36%)",
+        "secondary": "#5D688C",
+        "secondary.hsl": "hsl(228, 20%, 46%)",
+        "muted": "#7A87B2",
+        "muted.hsl": "hsl(227, 26%, 59%)",
+        "disabled": "#B1C0EE",
+        "disabled.hsl": "hsl(222, 62%, 81%)",
+        "link": "#C8102E",
+        "link.hsl": "hsl(350, 86%, 42%)"
+      },
+      "dark": {
+        "primary": "#FFFFFF",
+        "secondary": "#C4CADF",
+        "secondary.hsl": "hsl(228, 30%, 82%)",
+        "muted": "#8B92B3",
+        "muted.hsl": "hsl(230, 21%, 62%)",
+        "disabled": "#4A4A6A",
+        "disabled.hsl": "hsl(240, 18%, 35%)",
+        "link": "#FF5C7A",
+        "link.hsl": "hsl(350, 100%, 68%)"
+      },
       "onDark": "#FFFFFF",
       "onDarkMuted": "rgba(255, 255, 255, 0.7)",
-      "onDarkSubtle": "rgba(255, 255, 255, 0.8)",
-      "link": "#C8102E",
-      "link.hsl": "hsl(350, 86%, 42%)"
+      "onDarkSubtle": "rgba(255, 255, 255, 0.8)"
     },
     "border": {
-      "DEFAULT": "#E1E8FF",
-      "DEFAULT.hsl": "hsl(226, 100%, 94%)",
-      "subtle": "rgba(225, 232, 255, 0.8)",
-      "subtler": "rgba(225, 232, 255, 0.6)",
-      "input": "#B1C0EE",
-      "input.hsl": "hsl(222, 62%, 81%)",
+      "light": {
+        "DEFAULT": "#E1E8FF",
+        "DEFAULT.hsl": "hsl(226, 100%, 94%)",
+        "subtle": "rgba(225, 232, 255, 0.8)",
+        "subtler": "rgba(225, 232, 255, 0.6)",
+        "input": "#B1C0EE",
+        "input.hsl": "hsl(222, 62%, 81%)"
+      },
+      "dark": {
+        "DEFAULT": "#2A2244",
+        "DEFAULT.hsl": "hsl(252, 33%, 20%)",
+        "subtle": "rgba(42, 34, 68, 0.8)",
+        "subtler": "rgba(42, 34, 68, 0.6)",
+        "input": "#3D3560",
+        "input.hsl": "hsl(250, 28%, 29%)"
+      },
       "glass": "rgba(255, 255, 255, 0.3)",
       "glassHover": "rgba(255, 255, 255, 0.4)",
       "onDark": "rgba(255, 255, 255, 0.2)",
@@ -208,7 +258,8 @@
   },
   "typography": {
     "fontFamily": {
-      "sans": ["Inter", "system-ui", "sans-serif"]
+      "sans": ["Inter", "system-ui", "sans-serif"],
+      "display": ["Poppins", "system-ui", "sans-serif"]
     },
     "fontSize": {
       "xs": "0.75rem",

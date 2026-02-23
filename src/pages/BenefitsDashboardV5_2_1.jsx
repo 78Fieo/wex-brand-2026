@@ -261,9 +261,9 @@ const BenefitsDashboardV5_2_1 = () => {
       }}
     >
       
-      {/* Inter Font from Google */}
+      {/* Inter + Poppins Fonts from Google */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap');
 
         .wex-card {
           background: linear-gradient(135deg, #FFFFFF, ${BRAND.surfaceSection});

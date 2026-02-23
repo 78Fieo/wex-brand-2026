@@ -78,12 +78,12 @@ const BenefitsDashboardV5_1 = () => {
     <div className="min-h-screen bg-gradient-to-b from-[#FDFDFF] to-[#F0F4FF] text-[#172DA1] font-sans p-4 md:p-8 selection:bg-[#EDF1FF] overflow-x-hidden">
       
       {/* --- DEV MOOD SELECTOR --- */}
-      <div className="fixed top-6 right-6 z-50 flex items-center bg-white/80 backdrop-blur-md shadow-lg border border-[#E1E8FF] rounded-full p-1 gap-1">
+      <div className="fixed top-3 right-3 sm:top-6 sm:right-6 z-50 flex items-center bg-white/80 backdrop-blur-md shadow-lg border border-[#E1E8FF] rounded-full p-1 gap-1 scale-90 sm:scale-100 origin-top-right">
         {moods.map((m) => (
           <button
             key={m.id}
             onClick={() => setMood(m.id)}
-            className={`px-4 py-2 rounded-full text-[10px] font-bold tracking-wider uppercase transition-all duration-300 ${
+            className={`px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-[10px] font-bold tracking-wider uppercase transition-all duration-300 ${
               mood === m.id 
                 ? 'bg-[#172DA1] text-white shadow-md' 
                 : 'text-[#7A87B2] hover:bg-[#EDF1FF]'
@@ -182,7 +182,7 @@ const BenefitsDashboardV5_1 = () => {
                 <div className="relative z-10">
                   <div className="flex items-start gap-5 mb-6">
                     {/* Icon Box */}
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#1C6EFF] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#1C6EFF]/20 group-hover:scale-105 transition-transform duration-500">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-[#1C6EFF] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#1C6EFF]/20 group-hover:scale-105 transition-transform duration-500">
                       <Zap size={22} className="text-white" fill="currentColor" />
                     </div>
                     
@@ -252,7 +252,7 @@ const BenefitsDashboardV5_1 = () => {
             <h3 className="text-[11px] font-black uppercase tracking-[0.25em] text-[#7A87B2]">Your Accounts</h3>
             <button className="text-[10px] font-bold text-wex-blue-accent uppercase tracking-widest hover:underline underline-offset-4">View All Plans</button>
           </motion.div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
             {accounts.map((acc, i) => (
               <motion.div 
                 key={i} 
@@ -292,16 +292,21 @@ const BenefitsDashboardV5_1 = () => {
                 variants={staggerItem}
                 className="group flex items-center justify-between p-4 bg-white/40 hover:bg-white rounded-2xl border border-transparent hover:border-[#E1E8FF] transition-all cursor-pointer"
               >
-                <div className="flex items-center gap-4">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.alert ? 'bg-[#FFF0F2] text-wex-red' : 'bg-[#EDF1FF] text-[#5D688C]'}`}>
+                <div className="flex items-center gap-4 min-w-0 flex-1">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${item.alert ? 'bg-[#FFF0F2] text-wex-red' : 'bg-[#EDF1FF] text-[#5D688C]'}`}>
                     {item.alert ? <AlertCircle size={18} /> : <History size={18} />}
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#172DA1]">{item.merchant}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#172DA1] flex items-center gap-2 flex-wrap">
+                      <span>{item.merchant}</span>
+                      <span className="sm:hidden text-xs font-semibold text-[#172DA1] bg-[#EDF1FF] px-2 py-0.5 rounded-md">
+                        {item.amount}
+                      </span>
+                    </p>
                     <p className="text-[11px] text-[#7A87B2] font-medium">{item.date} • {item.type} Account</p>
                   </div>
                 </div>
-                <div className="text-right flex items-center gap-6">
+                <div className="text-right flex items-center gap-6 flex-shrink-0">
                   <div className="hidden sm:block">
                     <p className="text-sm font-bold text-[#172DA1]">{item.amount}</p>
                     <p className={`text-[10px] font-bold uppercase tracking-widest ${item.alert ? 'text-wex-red' : 'text-wex-success'}`}>

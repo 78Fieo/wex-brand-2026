@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { Sparkles, Mic, Paperclip, Send, X, ArrowRight } from "lucide-react";
 import { JSONUIProvider, Renderer, flatToTree } from "@json-render/react";
 import { jsonRenderRegistry } from "../json-render/registry";
@@ -119,11 +120,12 @@ const INTENT_LABELS = {
   general: "General help",
 };
 
-export function WexAIComposer({ mood = "modernist", className = "", hideChips = false }) {
+export function WexAIComposer({ mood = "modernist", className = "", hideChips = false, onOpenTimeline }) {
   const [value, setValue] = useState("");
   const [openThread, setOpenThread] = useState(false);
   const [messages, setMessages] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [lastGatewayMeta, setLastGatewayMeta] = useState(null);
 
   const intent = useMemo(() => detectIntent(value), [value]);
   const intentLabel = INTENT_LABELS[intent] || "General help";
@@ -172,6 +174,12 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
     const trimmed = text.trim();
     if (!trimmed || isGenerating) return;
 
+    if (onOpenTimeline && typeof onOpenTimeline === "function") {
+      onOpenTimeline({ text: trimmed, intent: detectIntent(trimmed) });
+      setValue("");
+      return;
+    }
+
     setValue("");
     setOpenThread(true);
     setMessages((m) => [...m, { role: "user", text: trimmed }]);
@@ -195,6 +203,7 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
       const gatewayMessages = buildAgentMessages({ input: trimmed, history });
       const result = await callWexAIGateway({ messages: gatewayMessages, apiKey });
       const normalized = normalizeAgentResponse(result?.parsed || {});
+      if (result?.meta) setLastGatewayMeta(result.meta);
 
       setMessages((m) => [
         ...m,
@@ -219,6 +228,10 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
   }
 
   function handleChipClick(prompt) {
+    if (onOpenTimeline && typeof onOpenTimeline === "function") {
+      onOpenTimeline({ text: prompt, intent: detectIntent(prompt) });
+      return;
+    }
     submit(prompt);
   }
 
@@ -312,8 +325,15 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
             </div>
           )}
 
-          {/* Trust line */}
-          <div className="px-5 pb-3 border-t border-[#F5F7FF]">
+          {/* Trust line + model/provider when using gateway */}
+          <div className="px-5 pb-3 border-t border-[#F5F7FF] space-y-0.5">
+            {lastGatewayMeta && (lastGatewayMeta.responseModel || lastGatewayMeta.requestedModel) && (
+              <div className="text-[10px] text-[#7A87B2]" title="Last response backend">
+                Using: {lastGatewayMeta.responseModel || lastGatewayMeta.requestedModel}
+                {(lastGatewayMeta.responseProvider || lastGatewayMeta.requestedProvider) &&
+                  ` via ${lastGatewayMeta.responseProvider || lastGatewayMeta.requestedProvider}`}
+              </div>
+            )}
             <span className="text-[10px] font-medium text-[#9AA3C2]">
               Private • Secure • You're in control
             </span>
@@ -342,7 +362,7 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
             </button>
           </div>
 
-          <div className="space-y-4 max-h-[300px] overflow-y-auto">
+          <div className="space-y-4 max-h-[200px] sm:max-h-[300px] overflow-y-auto">
             {messages.slice(-4).map((m, idx) => {
               const cardTree = m.uiCardTree || (m.uiCardId && UI_CARD_EXAMPLES[m.uiCardId]);
 
@@ -352,7 +372,23 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                   <p className="text-[10px] font-bold uppercase tracking-widest text-[#7A87B2] mb-1">You</p>
                 )}
                 <div className={`text-sm leading-relaxed ${m.role === "user" ? "text-[#172DA1] font-medium" : "text-[#5D688C]"}`}>
-                  {m.text}
+                  {m.role === "assistant" ? (
+                    <ReactMarkdown
+                      components={{
+                        p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
+                        strong: ({ children }) => <strong className="font-bold text-[#172DA1]">{children}</strong>,
+                        em: ({ children }) => <em className="italic">{children}</em>,
+                        ul: ({ children }) => <ul className="list-disc pl-4 space-y-0.5 my-1">{children}</ul>,
+                        ol: ({ children }) => <ol className="list-decimal pl-4 space-y-0.5 my-1">{children}</ol>,
+                        li: ({ children }) => <li>{children}</li>,
+                        code: ({ children }) => <code className="bg-[#EDF1FF] text-[#172DA1] px-1 py-0.5 rounded text-xs font-mono">{children}</code>,
+                      }}
+                    >
+                      {m.text}
+                    </ReactMarkdown>
+                  ) : (
+                    m.text
+                  )}
                 </div>
 
                 {m.role === "assistant" && cardTree && (
@@ -373,7 +409,7 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                       <button
                         key={a}
                         onClick={() => handleActionClick(a)}
-                        className="px-4 py-2 rounded-xl bg-[#EDF1FF] border border-[#E1E8FF] text-sm font-semibold text-[#172DA1] hover:border-[#1C6EFF]/40 hover:bg-[#F5F7FF] transition-all duration-200"
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EDF1FF] border border-[#E1E8FF] text-sm font-semibold text-[#172DA1] hover:border-[#1C6EFF]/40 hover:bg-[#F5F7FF] transition-all duration-200"
                       >
                         {a}
                       </button>

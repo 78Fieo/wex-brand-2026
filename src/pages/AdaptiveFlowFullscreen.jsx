@@ -1,10 +1,12 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import ReactMarkdown from "react-markdown";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft,
   Sparkles,
   RotateCcw,
   Send,
+  ArrowUp,
   X,
   ChevronRight,
   AlertCircle,
@@ -13,78 +15,129 @@ import {
   Building2,
   Heart,
   CheckCircle2,
+  Check,
   Clock,
-  Info,
   Paperclip,
+  Wrench,
+  ChevronDown,
+  Database,
+  Loader2,
 } from "lucide-react";
 import { JSONUIProvider, Renderer, flatToTree } from "@json-render/react";
 import { jsonRenderRegistry } from "../components/json-render/registry";
+import { AIGlowBorder } from "@/components/ui/moving-border";
+import SiriOrb from "@/components/ui/smoothui/siri-orb/index.jsx";
+import { wexOrbColors } from "@/components/ui/smoothui/siri-orb/design-system-colors";
+import { createAgent } from "../lib/agent/runtime";
+import { resetStore, getDataBindingContext } from "../lib/agent/entity-store";
+import wexLogoRed from "../assets/wex_logo_red.svg";
 import {
-  WORKFLOW_REGISTRY,
-  getWorkflowStep,
-  getNextStep,
-  detectWorkflowFromInput,
-} from "../lib/workflows/reactive-flows";
-import { callWexAIGateway } from "../lib/wex-ai-gateway";
-import { buildAgentMessages, buildSystemPrompt, buildWorkflowAssistMessages } from "../lib/llm/agent-prompts";
-import {
-  loadOpenLoops,
-  upsertOpenLoop,
-  completeOpenLoop,
-  dismissOpenLoop,
-  setActiveLoopId,
-  getActiveLoopId,
-  clearActiveLoopId,
-} from "../lib/open-loops-store";
+  getOpenLoops,
+  loadSession,
+  deleteSession,
+  clearAllSessions,
+  setActiveSessionId,
+  getActiveSessionId,
+  clearActiveSessionId,
+} from "../lib/agent/session";
 
-// Workflow card configs
-const WORKFLOW_CARDS = [
+// ---------------------------------------------------------------------------
+// Goal cards — replace scripted workflow picker with natural-language goals
+// ---------------------------------------------------------------------------
+
+const GOAL_CARDS = [
   {
     id: "claim_denied",
     label: "Claim Denied",
     icon: FileX,
     description: "Appeal a denied claim",
-    color: "text-amber-600",
-    bgColor: "bg-amber-50",
-    borderColor: "border-amber-200",
+    goal: "I have a denied claim that I need help appealing. Can you look into it?",
+    gradient: "bg-gradient-to-br from-[#C8102E] to-[#8b0a19]",
+    iconShadow: "shadow-[#C8102E]/40",
   },
   {
     id: "card_declined",
     label: "Card Declined",
     icon: CreditCard,
     description: "Resolve a declined transaction",
-    color: "text-red-600",
-    bgColor: "bg-red-50",
-    borderColor: "border-red-200",
+    goal: "My benefits card was just declined. Can you help me figure out why and fix it?",
+    gradient: "bg-gradient-to-br from-[#1C6EFF] to-[#172DA1]",
+    iconShadow: "shadow-[#172DA1]/40",
   },
   {
     id: "add_bank",
     label: "Add Bank Account",
     icon: Building2,
     description: "Set up direct deposit",
-    color: "text-blue-600",
-    bgColor: "bg-blue-50",
-    borderColor: "border-blue-200",
+    goal: "I want to add a bank account for direct deposit reimbursements.",
+    gradient: "bg-gradient-to-br from-[#4F46E5] to-[#172DA1]",
+    iconShadow: "shadow-indigo-500/40",
   },
   {
     id: "cobra_enroll",
     label: "COBRA Enrollment",
     icon: Heart,
     description: "Continue your coverage",
-    color: "text-purple-600",
-    bgColor: "bg-purple-50",
-    borderColor: "border-purple-200",
+    goal: "I need to continue my health coverage through COBRA after leaving my job.",
+    gradient: "bg-gradient-to-br from-[#00C48C] to-[#009a70]",
+    iconShadow: "shadow-emerald-500/40",
   },
 ];
 
-// Convert workflow nested UI card to json-render flat elements
-function workflowCardToFlat(uiCard) {
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+// Humanized narrative sentences shown in the Thinking block header
+const THINKING_NARRATIVES = {
+  list_claims: "Looking through your claims history...",
+  get_claim: "Pulling up the claim details...",
+  submit_appeal: "Filing your appeal with the insurance provider...",
+  update_claim_status: "Updating your claim status...",
+  get_account_balances: "Checking your current account balances...",
+  get_account_details: "Retrieving your account information...",
+  list_transactions: "Reviewing your recent transactions...",
+  get_transaction: "Looking up that specific transaction...",
+  list_bank_accounts: "Checking your connected bank accounts...",
+  add_bank_account: "Securely connecting your bank account...",
+  set_default_bank: "Updating your default bank account...",
+  upload_document: "Uploading the document to your claim...",
+  list_documents: "Checking your uploaded documents...",
+  lock_card: "Locking your benefits card for security...",
+  unlock_card: "Unlocking your benefits card...",
+  get_cobra_options: "Finding your COBRA continuation options...",
+  enroll_cobra: "Processing your COBRA enrollment...",
+  set_notification: "Configuring your notification preferences...",
+};
+
+const TOOL_LABELS = {
+  list_claims: "Checking claims",
+  get_claim: "Looking up claim details",
+  submit_appeal: "Submitting appeal",
+  update_claim_status: "Updating claim",
+  get_account_balances: "Checking account balances",
+  get_account_details: "Getting account details",
+  list_transactions: "Reviewing transactions",
+  get_transaction: "Looking up transaction",
+  list_bank_accounts: "Checking bank accounts",
+  add_bank_account: "Adding bank account",
+  set_default_bank: "Setting default bank",
+  upload_document: "Uploading document",
+  list_documents: "Checking documents",
+  lock_card: "Locking card",
+  unlock_card: "Unlocking card",
+  get_cobra_options: "Getting COBRA options",
+  enroll_cobra: "Processing enrollment",
+  set_notification: "Setting notification",
+};
+
+function toJsonRenderTree(uiCard) {
   if (!uiCard) return null;
+  if (Array.isArray(uiCard)) return flatToTree(uiCard);
   const rootId = "root";
   const elements = [
     { key: rootId, type: uiCard.type, props: uiCard.props || {}, parentKey: null },
   ];
-
   if (uiCard.children) {
     uiCard.children.forEach((child, idx) => {
       elements.push({
@@ -95,671 +148,617 @@ function workflowCardToFlat(uiCard) {
       });
     });
   }
-
-  return elements;
+  return flatToTree(elements);
 }
 
-function toJsonRenderTree(uiCard) {
-  if (!uiCard) return null;
-  if (Array.isArray(uiCard)) return flatToTree(uiCard);
-  // legacy nested card shape from scripted flows
-  const flat = workflowCardToFlat(uiCard);
-  return flat ? flatToTree(flat) : null;
+// ---------------------------------------------------------------------------
+// Tool-call pill (collapsible visibility into what the agent is doing)
+// ---------------------------------------------------------------------------
+
+function ToolCallPill({ name, args, result, isActive }) {
+  const [expanded, setExpanded] = useState(false);
+  const label = TOOL_LABELS[name] || name;
+
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => setExpanded((e) => !e)}
+        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+          isActive
+            ? "bg-[#172DA1]/10 text-[#172DA1] border border-[#172DA1]/20 animate-pulse"
+            : result?.error
+              ? "bg-[#FFF0F2] text-[#C8102E] border border-[#FFD6DB]"
+              : "bg-[#F5F7FF] text-[#5D688C] border border-[#E1E8FF]"
+        }`}
+      >
+        {isActive ? (
+          <Loader2 className="w-3 h-3 animate-spin" />
+        ) : (
+          <Wrench className="w-3 h-3" />
+        )}
+        {label}
+        {!isActive && (
+          <ChevronDown
+            className={`w-3 h-3 transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
+        )}
+      </button>
+      {expanded && !isActive && (
+        <motion.div
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          className="mt-1 px-3 py-2 rounded-lg bg-[#F5F8FF] border border-[#E1E8FF] text-[10px] font-mono text-[#7A87B2] overflow-x-auto max-h-32 overflow-y-auto"
+        >
+          {args && Object.keys(args).length > 0 && (
+            <div className="mb-1">
+              <span className="text-[#B1C0EE]">args: </span>
+              {JSON.stringify(args, null, 1)}
+            </div>
+          )}
+          {result && (
+            <div>
+              <span className="text-[#B1C0EE]">result: </span>
+              {typeof result === "string"
+                ? result
+                : JSON.stringify(result, null, 1)?.slice(0, 400)}
+            </div>
+          )}
+        </motion.div>
+      )}
+    </div>
+  );
 }
 
-function normalizeSuggestedActions(suggestedActions, allowedActions) {
-  const allowedById = new Map((allowedActions || []).map((a) => [a.id, a.label]));
-  const normalized = Array.isArray(suggestedActions) ? suggestedActions : [];
-  return normalized
-    .map((a) => ({ id: a?.id, label: a?.label }))
-    .filter((a) => typeof a.id === "string" && allowedById.has(a.id))
-    .map((a) => ({ id: a.id, label: allowedById.get(a.id) }));
+// ---------------------------------------------------------------------------
+// Thinking block — Perplexity-style collapsible reasoning panel
+// ---------------------------------------------------------------------------
+
+function ThinkingBlock({ toolCalls, activeToolId, isLoading }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const activeTool = toolCalls.find((tc) => tc.id === activeToolId);
+  const currentTool = activeTool ?? toolCalls[toolCalls.length - 1];
+
+  const narrative = currentTool
+    ? (THINKING_NARRATIVES[currentTool.name] ?? `Working on ${TOOL_LABELS[currentTool.name] ?? currentTool.name}...`)
+    : "Thinking...";
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="flex items-start gap-3 sm:gap-4 mb-6"
+    >
+      {/* Avatar */}
+      <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-[0.8rem] bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#172DA1]/20 ring-1 ring-inset ring-white/20 mt-0.5">
+        <div className="absolute inset-0 rounded-[0.8rem] bg-gradient-to-b from-white/30 to-transparent opacity-60 pointer-events-none" />
+        <Sparkles className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-white relative z-10" />
+      </div>
+
+      {/* Collapsible block */}
+      <div className="flex-1 bg-white/90 backdrop-blur-md border border-white/80 rounded-[1.5rem] rounded-tl-[0.4rem] shadow-sm overflow-hidden">
+        {/* Header — always visible, click to toggle */}
+        <button
+          type="button"
+          onClick={() => setExpanded((e) => !e)}
+          className="w-full flex items-center gap-3 px-5 py-4 text-left"
+        >
+          {/* Perplexity-style animated ping dot */}
+          {isLoading ? (
+            <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#172DA1] opacity-60" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#172DA1]" />
+            </span>
+          ) : (
+            <span className="w-2.5 h-2.5 rounded-full bg-[#00C48C] flex-shrink-0" />
+          )}
+
+          {/* Narrative sentence */}
+          <span className="flex-1 text-[15px] leading-snug text-[#172DA1]">
+            {narrative}
+          </span>
+
+          {/* Step count + expand toggle */}
+          <span className="text-[11px] font-medium text-[#7A87B2] mr-1 flex-shrink-0">
+            {toolCalls.length} {toolCalls.length === 1 ? "step" : "steps"}
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-[#B1C0EE] transition-transform duration-200 flex-shrink-0 ${expanded ? "rotate-180" : ""}`}
+          />
+        </button>
+
+        {/* Expanded pills */}
+        <AnimatePresence>
+          {expanded && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="border-t border-[#E1E8FF]/50"
+            >
+              <div className="px-5 py-4 flex flex-wrap gap-1.5">
+                {toolCalls.map((tc) => (
+                  <ToolCallPill
+                    key={tc.id}
+                    name={tc.name}
+                    args={tc.args}
+                    result={tc.result}
+                    isActive={tc.id === activeToolId}
+                  />
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  );
 }
 
-function buildHistoryForLLM(messages) {
-  const relevant = Array.isArray(messages) ? messages.slice(-10) : [];
-  return relevant
-    .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: m.text }));
-}
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
 
-function getLoopTitle(workflowId, workflowData) {
-  switch (workflowId) {
-    case "claim_denied":
-      return `Claim #${workflowData?.claimId || "Unknown"} — Denied`;
-    case "card_declined":
-      return "Card declined — Resolve transaction";
-    case "add_bank":
-      return "Add bank account — Direct deposit";
-    case "cobra_enroll":
-      return "COBRA enrollment — Continue coverage";
-    default:
-      return "Open workflow";
-  }
-}
-
-function getNextRequired(stepId) {
-  if (!stepId) return { type: "action", label: "Resume" };
-  if (stepId.includes("upload")) {
-    return { type: "file_upload", label: "Upload itemized statement" };
-  }
-  if (stepId.includes("request")) {
-    return { type: "call_provider", label: "Request from provider" };
-  }
-  if (stepId.includes("confirm")) {
-    return { type: "confirm", label: "Confirm details" };
-  }
-  return { type: "action", label: "Resume workflow" };
-}
-
-function buildRecap(workflowId, workflowData, stepId) {
-  if (workflowId === "claim_denied") {
-    return `Since last time: you were appealing claim #${workflowData?.claimId || "9471"} for ${workflowData?.provider || "your provider"}. Next step: ${getNextRequired(stepId).label}.`;
-  }
-  if (workflowId === "card_declined") {
-    return "Since last time: you were resolving a card decline. Next step: choose a resolution path.";
-  }
-  if (workflowId === "add_bank") {
-    return "Since last time: you were adding a bank account for direct deposit. Next step: finish your bank details.";
-  }
-  if (workflowId === "cobra_enroll") {
-    return "Since last time: you were enrolling in COBRA coverage. Next step: continue the enrollment details.";
-  }
-  return "Since last time: you had an open task. Pick up where you left off.";
-}
-
-function getLoopId(workflowId) {
-  return `loop_${workflowId}`;
-}
-
-/**
- * AdaptiveFlowFullscreen
- * Full-screen takeover chat experience for user testing reactive workflows.
- * Session-only history (resets on refresh or explicit reset).
- */
-export default function AdaptiveFlowFullscreen({ onViewChange }) {
-  // Session-only conversation state
+export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialGoal }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  
-  // Workflow state
-  const [activeWorkflow, setActiveWorkflow] = useState(null);
-  const [currentStepId, setCurrentStepId] = useState(null);
-  const [workflowData, setWorkflowData] = useState({});
-  const [showWorkflowPicker, setShowWorkflowPicker] = useState(true);
+  const [showPicker, setShowPicker] = useState(!initialGoal);
   const [openLoops, setOpenLoops] = useState([]);
+  const [toolCalls, setToolCalls] = useState([]);
+  const [activeToolId, setActiveToolId] = useState(null);
 
+  const agentRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // Auto-scroll to bottom on new messages
+  // Refresh paused sessions as "open loops"
+  const refreshOpenLoops = useCallback(() => {
+    setOpenLoops(getOpenLoops());
+  }, []);
+
+  // ---- Create agent and wire events ----
+  const getAgent = useCallback(() => {
+    if (agentRef.current) return agentRef.current;
+
+    const agent = createAgent();
+    const bus = agent.getEventBus();
+
+    bus.on("thinking", () => {
+      setIsLoading(true);
+    });
+
+    bus.on("tool_call", ({ name, args, id }) => {
+      setToolCalls((prev) => [
+        ...prev,
+        { id: id || `tc_${Date.now()}`, name, args, result: null },
+      ]);
+      setActiveToolId(id || `tc_${Date.now()}`);
+    });
+
+    bus.on("tool_result", ({ name, result, id }) => {
+      setToolCalls((prev) =>
+        prev.map((tc) =>
+          (tc.id === id || tc.name === name) && tc.result === null
+            ? { ...tc, result }
+            : tc,
+        ),
+      );
+      setActiveToolId(null);
+    });
+
+    bus.on("text", ({ content }) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          text: content,
+        },
+      ]);
+      setIsLoading(false);
+    });
+
+    bus.on("complete", ({ message, actions, ui_card }) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          text: message,
+          actions: actions || [],
+          uiCard: ui_card || null,
+        },
+      ]);
+      setIsLoading(false);
+      setActiveToolId(null);
+      refreshOpenLoops();
+    });
+
+    bus.on("error", ({ message: errMsg }) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          text: errMsg || "Something went wrong. Please try again.",
+          isError: true,
+        },
+      ]);
+      setIsLoading(false);
+      setActiveToolId(null);
+    });
+
+    bus.on("reset", () => {
+      setMessages([]);
+      setToolCalls([]);
+      setIsLoading(false);
+      setShowPicker(true);
+      setActiveToolId(null);
+    });
+
+    agentRef.current = agent;
+    return agent;
+  }, [refreshOpenLoops]);
+
+  // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, toolCalls, isLoading]);
 
-  // Focus input on mount
+  // Focus input
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
+  // Load open loops on mount
   useEffect(() => {
-    setOpenLoops(loadOpenLoops().filter((loop) => loop.status !== "done"));
-  }, []);
-
-  // Reset session
-  const handleReset = useCallback(() => {
-    setMessages([]);
-    setActiveWorkflow(null);
-    setCurrentStepId(null);
-    setWorkflowData({});
-    setShowWorkflowPicker(true);
-    setInput("");
-    clearActiveLoopId();
-  }, []);
-
-  const refreshOpenLoops = useCallback(() => {
-    setOpenLoops(loadOpenLoops().filter((loop) => loop.status !== "done"));
-  }, []);
-
-  const resumeFromLoop = useCallback(
-    (loop) => {
-      if (!loop?.workflowId) return;
-      const step = getWorkflowStep(loop.workflowId, loop.currentStepId);
-      const recapText = loop.recap || buildRecap(loop.workflowId, loop.workflowData, loop.currentStepId);
-
-      setShowWorkflowPicker(false);
-      setActiveWorkflow(loop.workflowId);
-      setCurrentStepId(loop.currentStepId);
-      setWorkflowData(loop.workflowData || {});
-
-      const recapMessage = {
-        id: Date.now(),
-        role: "assistant",
-        text: recapText,
-        actions: step?.assistant?.actions || [],
-        uiCard: step?.assistant?.uiCard || null,
-        stepId: loop.currentStepId,
-        isRecap: true,
-      };
-
-      setMessages([recapMessage]);
-      setActiveLoopId(loop.loopId);
-    },
-    []
-  );
-
-  const handleResumeOpenLoop = useCallback(
-    (loopId) => {
-      const loop = loadOpenLoops().find((item) => item.loopId === loopId);
-      if (loop) {
-        resumeFromLoop(loop);
-      }
-    },
-    [resumeFromLoop]
-  );
-
-  const handleDismissOpenLoop = useCallback(
-    (loopId) => {
-      dismissOpenLoop(loopId);
-      refreshOpenLoops();
-    },
-    [refreshOpenLoops]
-  );
-
-  const getLoopStatusForStep = (actionId, nextStepId) => {
-    const waitingActions = new Set(["no_doc", "request", "email_me"]);
-    if (waitingActions.has(actionId)) return "waiting_on_user";
-    if (nextStepId && nextStepId.includes("upload")) return "waiting_on_user";
-    return "active";
-  };
-
-  useEffect(() => {
-    const activeLoopId = getActiveLoopId();
-    if (!activeLoopId) return;
-    const loops = loadOpenLoops();
-    const loop = loops.find((item) => item.loopId === activeLoopId);
-    if (loop) {
-      resumeFromLoop(loop);
-    }
-  }, [resumeFromLoop]);
-
-  // Start a workflow simulation
-  const handleStartWorkflow = useCallback((workflowId) => {
-    const flow = WORKFLOW_REGISTRY[workflowId];
-    if (!flow) return;
-
-    setShowWorkflowPicker(false);
-    setActiveWorkflow(workflowId);
-    setCurrentStepId("entry");
-    setWorkflowData(flow.mockData || {});
-    setActiveLoopId(getLoopId(workflowId));
-
-    const firstStep = getWorkflowStep(workflowId, "entry");
-    const card = WORKFLOW_CARDS.find((w) => w.id === workflowId);
-
-    // Create initial messages
-    const newMessages = [
-      {
-        id: Date.now(),
-        role: "system",
-        type: "event",
-        text: `${card?.label || "Workflow"} started`,
-        workflowId,
-      },
-      {
-        id: Date.now() + 1,
-        role: "assistant",
-        text: firstStep?.assistant?.text || "How can I help you?",
-        actions: firstStep?.assistant?.actions || [],
-        uiCard: firstStep?.assistant?.uiCard || null,
-        stepId: "entry",
-      },
-    ];
-
-    setMessages(newMessages);
-
-    upsertOpenLoop({
-      loopId: getLoopId(workflowId),
-      workflowId,
-      status: "active",
-      currentStepId: "entry",
-      workflowData: flow.mockData || {},
-      nextRequired: getNextRequired("entry"),
-      recap: buildRecap(workflowId, flow.mockData || {}, "entry"),
-      title: getLoopTitle(workflowId, flow.mockData || {}),
-    });
     refreshOpenLoops();
   }, [refreshOpenLoops]);
 
-  // Handle action button clicks from workflow messages
-  const handleAction = useCallback(
-    (action, currentStep) => {
-      if (!activeWorkflow || !currentStep) return;
+  // Auto-start with initialGoal when embedded (e.g. from concept cards overlay)
+  const initialGoalFired = useRef(false);
+  useEffect(() => {
+    if (!initialGoal || initialGoalFired.current) return;
+    initialGoalFired.current = true;
 
-      const step = getWorkflowStep(activeWorkflow, currentStep);
-      const transitionTarget = step?.transitions ? step.transitions[action.id] : undefined;
-      const loopId = getLoopId(activeWorkflow);
+    setShowPicker(false);
+    setMessages([{ id: Date.now(), role: "user", text: initialGoal }]);
+    setToolCalls([]);
 
-      // Add user "click" as a message
-      const userMessage = {
-        id: Date.now(),
-        role: "user",
-        text: action.label,
-        isActionClick: true,
-      };
+    const agent = getAgent();
+    const session = agent.getSession();
+    session.title = initialGoal.slice(0, 60);
+    session.goal = initialGoal;
+    setActiveSessionId(session.id);
+    agent.send(initialGoal);
+  }, [initialGoal, getAgent]);
 
-      setMessages((prev) => [...prev, userMessage]);
-      setIsLoading(true);
+  // Resume active session on mount
+  useEffect(() => {
+    const activeId = getActiveSessionId();
+    if (!activeId) return;
+    const saved = loadSession(activeId);
+    if (saved && saved.status === "paused") {
+      const agent = createAgent(saved);
+      const bus = agent.getEventBus();
+      wireAgentBus(bus);
+      agentRef.current = agent;
 
-      // Get next step
-      setTimeout(() => {
-        const nextStep = getNextStep(activeWorkflow, currentStep, action.id);
+      const uiMessages = saved.messages
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m, i) => ({
+          id: Date.now() + i,
+          role: m.role,
+          text: m.content || m.__actions ? m.content : m.content,
+          actions: m.__actions || [],
+          uiCard: m.__uiCard || null,
+          isActionClick: false,
+        }));
 
-        // If a transition exists but step is missing, use LLM to fill the gap.
-        // Also, if no scripted transition exists for this action, let LLM provide guidance while keeping the flow pinned.
-        const shouldLLMFallback =
-          (!!activeWorkflow && !!currentStep && (transitionTarget === undefined || (transitionTarget && transitionTarget !== "_exit" && !nextStep)));
+      if (uiMessages.length > 0) {
+        setMessages(uiMessages);
+        setShowPicker(false);
+      }
+    }
 
-        if (shouldLLMFallback) {
-          const allowedActions = step?.assistant?.actions || [];
-          const apiKey = import.meta.env.VITE_WEX_AI_GATEWAY_KEY || "";
-          const history = buildHistoryForLLM(messages);
-
-          const question =
-            transitionTarget === undefined
-              ? `User clicked \"${action.label}\". Provide guidance for this step and offer allowed actions.`
-              : `The scripted flow has no defined step for transition \"${transitionTarget}\" after action \"${action.label}\". Provide guidance and offer allowed actions.`;
-
-          (async () => {
-            try {
-              if (!apiKey) throw new Error("Missing gateway key");
-              const llmMessages = buildWorkflowAssistMessages({
-                question,
-                workflow: WORKFLOW_REGISTRY[activeWorkflow],
-                step: step,
-                allowedActions,
-                workflowData,
-                history,
-              });
-              const { parsed } = await callWexAIGateway({ messages: llmMessages, apiKey });
-              const suggested = normalizeSuggestedActions(parsed?.suggestedActions, allowedActions);
-              const assistantMessage = {
-                id: Date.now() + 2,
-                role: "assistant",
-                text: parsed?.text || "Here's what to do next.",
-                actions: suggested.length > 0 ? suggested : allowedActions,
-                uiCard: parsed?.uiCard || null,
-                stepId: currentStep, // keep pinned
-                isLLM: true,
-              };
-              setMessages((prev) => [...prev, assistantMessage]);
-
-              upsertOpenLoop({
-                loopId,
-                workflowId: activeWorkflow,
-                status: "waiting_on_user",
-                currentStepId: currentStep,
-                workflowData,
-                nextRequired: getNextRequired(currentStep),
-                recap: buildRecap(activeWorkflow, workflowData, currentStep),
-                title: getLoopTitle(activeWorkflow, workflowData),
-              });
-              refreshOpenLoops();
-            } catch (err) {
-              const assistantMessage = {
-                id: Date.now() + 2,
-                role: "assistant",
-                text:
-                  "I can help explain this step. If you don't have the document, try \"Request from provider\" or choose another option above.",
-                actions: step?.assistant?.actions || [],
-                stepId: currentStep,
-                isLLM: false,
-              };
-              setMessages((prev) => [...prev, assistantMessage]);
-            } finally {
-              setIsLoading(false);
-            }
-          })();
-
-          return;
-        }
-
-        if (!nextStep) {
-          // Flow complete or exit
-          const completeMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text: "Is there anything else I can help you with?",
-            actions: [
-              { id: "new_question", label: "I have another question" },
-              { id: "done", label: "I'm all set" },
-            ],
-          };
-          setMessages((prev) => [...prev, completeMessage]);
-          setActiveWorkflow(null);
-          setCurrentStepId(null);
-          completeOpenLoop(loopId);
-          clearActiveLoopId();
-          refreshOpenLoops();
-        } else {
-          // Continue flow
-          setCurrentStepId(nextStep.id);
-          const assistantMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text: nextStep.assistant?.text || "...",
-            actions: nextStep.assistant?.actions || [],
-            uiCard: nextStep.assistant?.uiCard || null,
-            stepId: nextStep.id,
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-
-          upsertOpenLoop({
-            loopId,
-            workflowId: activeWorkflow,
-            status: getLoopStatusForStep(action.id, nextStep.id),
-            currentStepId: nextStep.id,
-            workflowData,
-            nextRequired: getNextRequired(nextStep.id),
-            recap: buildRecap(activeWorkflow, workflowData, nextStep.id),
-            title: getLoopTitle(activeWorkflow, workflowData),
-          });
-          refreshOpenLoops();
-        }
-
+    function wireAgentBus(bus) {
+      bus.on("thinking", () => setIsLoading(true));
+      bus.on("tool_call", ({ name, args, id }) => {
+        setToolCalls((prev) => [...prev, { id: id || `tc_${Date.now()}`, name, args, result: null }]);
+        setActiveToolId(id || `tc_${Date.now()}`);
+      });
+      bus.on("tool_result", ({ name, result, id }) => {
+        setToolCalls((prev) => prev.map((tc) => (tc.id === id || tc.name === name) && tc.result === null ? { ...tc, result } : tc));
+        setActiveToolId(null);
+      });
+      bus.on("text", ({ content }) => {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: content }]);
         setIsLoading(false);
-      }, 600);
+      });
+      bus.on("complete", ({ message, actions, ui_card }) => {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: message, actions: actions || [], uiCard: ui_card || null }]);
+        setIsLoading(false);
+        setActiveToolId(null);
+        refreshOpenLoops();
+      });
+      bus.on("error", ({ message: errMsg }) => {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: errMsg || "Something went wrong.", isError: true }]);
+        setIsLoading(false);
+        setActiveToolId(null);
+      });
+      bus.on("reset", () => {
+        setMessages([]);
+        setToolCalls([]);
+        setIsLoading(false);
+        setShowPicker(true);
+        setActiveToolId(null);
+      });
+    }
+  }, [refreshOpenLoops]);
+
+  // ---- Handlers ----
+
+  const handleClose = useCallback(() => {
+    if (onClose) {
+      onClose();
+    } else {
+      onViewChange?.("drafts-index");
+    }
+  }, [onClose, onViewChange]);
+
+  const handleReset = useCallback(() => {
+    agentRef.current?.reset();
+    agentRef.current = null;
+    resetStore();
+    clearActiveSessionId();
+    setMessages([]);
+    setToolCalls([]);
+    setInput("");
+    setIsLoading(false);
+    setActiveToolId(null);
+
+    if (onClose) {
+      onClose();
+    } else {
+      setShowPicker(true);
+      refreshOpenLoops();
+    }
+  }, [refreshOpenLoops, onClose]);
+
+  const handleStartGoal = useCallback(
+    (goal, title) => {
+      setShowPicker(false);
+
+      setMessages([
+        {
+          id: Date.now(),
+          role: "user",
+          text: goal,
+        },
+      ]);
+      setToolCalls([]);
+
+      const agent = getAgent();
+      const session = agent.getSession();
+      session.title = title;
+      session.goal = goal;
+      setActiveSessionId(session.id);
+
+      agent.send(goal);
     },
-    [activeWorkflow, messages, workflowData, refreshOpenLoops]
+    [getAgent],
   );
 
-  // Handle json-render action callbacks
-  const jsonActionHandlers = {
-    submit_form: (params) => {
-      console.log("Form submitted:", params);
-      // Simulate form submission progressing the flow
-      if (activeWorkflow && currentStepId) {
-        handleAction({ id: "_submit", label: "Form submitted" }, currentStepId);
-      }
+  const handleSubmit = useCallback(
+    (e) => {
+      e?.preventDefault();
+      const trimmed = input.trim();
+      if (!trimmed || isLoading) return;
+
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), role: "user", text: trimmed },
+      ]);
+      setInput("");
+      setShowPicker(false);
+
+      const agent = getAgent();
+      setActiveSessionId(agent.getSession().id);
+      agent.send(trimmed);
     },
-    upload_file: () => {
-      fileInputRef.current?.click();
+    [input, isLoading, getAgent],
+  );
+
+  const handleActionClick = useCallback(
+    (action) => {
+      if (!action?.label || isLoading) return;
+
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now(), role: "user", text: action.label, isActionClick: true },
+      ]);
+
+      const agent = getAgent();
+      agent.handleAction(action.id, action.label);
     },
-    confirm_action: (params) => {
-      console.log("Action confirmed:", params);
-      if (activeWorkflow && currentStepId) {
-        handleAction({ id: "confirm", label: "Confirmed" }, currentStepId);
-      }
-    },
-    open_details: (params) => {
-      console.log("Open details:", params);
-    },
-  };
+    [isLoading, getAgent],
+  );
 
   const handleFileSelected = useCallback(
     (event) => {
       const file = event.target.files?.[0];
       if (!file) return;
 
-      const userMessage = {
-        id: Date.now(),
-        role: "user",
-        text: "Uploaded receipt",
-        attachment: {
-          name: file.name,
-          type: file.type || "file",
-          size: file.size,
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "user",
+          text: `Uploaded: ${file.name}`,
+          attachment: { name: file.name, type: file.type, size: file.size },
+          isAttachment: true,
         },
-        isAttachment: true,
-      };
-
-      setMessages((prev) => [...prev, userMessage]);
+      ]);
       event.target.value = "";
 
-      if (activeWorkflow && currentStepId) {
-        handleAction({ id: "_submit", label: "Upload receipt" }, currentStepId);
-        upsertOpenLoop({
-          loopId: getLoopId(activeWorkflow),
-          workflowId: activeWorkflow,
-          status: "active",
-          currentStepId: currentStepId,
-          workflowData,
-          nextRequired: getNextRequired(currentStepId),
-          recap: buildRecap(activeWorkflow, workflowData, currentStepId),
-          title: getLoopTitle(activeWorkflow, workflowData),
-        });
-        refreshOpenLoops();
-      } else {
-        const assistantMessage = {
-          id: Date.now() + 1,
-          role: "assistant",
-          text: "Thanks! I’ve attached your receipt. What would you like to do next?",
-        };
-        setMessages((prev) => [...prev, assistantMessage]);
-      }
+      const agent = getAgent();
+      agent.send(`I've uploaded a document: ${file.name}`, {
+        fileAttachment: { name: file.name, type: file.type, size: file.size },
+      });
     },
-    [activeWorkflow, currentStepId, handleAction, workflowData, refreshOpenLoops]
+    [getAgent],
   );
 
-  // Handle freeform user message submission
-  const handleSubmit = useCallback(
-    async (e) => {
-      e?.preventDefault();
-      const trimmed = input.trim();
-      if (!trimmed || isLoading) return;
+  const handleResumeSession = useCallback(
+    (sessionId) => {
+      const saved = loadSession(sessionId);
+      if (!saved) return;
 
-      const userMessage = {
-        id: Date.now(),
-        role: "user",
-        text: trimmed,
-      };
+      saved.status = "active";
+      const agent = createAgent(saved);
+      const bus = agent.getEventBus();
 
-      setMessages((prev) => [...prev, userMessage]);
-      setInput("");
-      setIsLoading(true);
-      setShowWorkflowPicker(false);
-
-      // Check if input triggers a workflow
-      const detectedWorkflow = detectWorkflowFromInput(trimmed);
-
-      // If we're in an active workflow, use LLM assist for freeform questions (do not advance step).
-      if (activeWorkflow) {
-        try {
-          const apiKey = import.meta.env.VITE_WEX_AI_GATEWAY_KEY || "";
-          if (!apiKey) throw new Error("Missing gateway key");
-
-          const step = getWorkflowStep(activeWorkflow, currentStepId);
-          const allowedActions = step?.assistant?.actions || [];
-          const history = buildHistoryForLLM(messages);
-          const llmMessages = buildWorkflowAssistMessages({
-            question: trimmed,
-            workflow: WORKFLOW_REGISTRY[activeWorkflow],
-            step,
-            allowedActions,
-            workflowData,
-            history,
-          });
-          const { parsed } = await callWexAIGateway({ messages: llmMessages, apiKey });
-          const suggested = normalizeSuggestedActions(parsed?.suggestedActions, allowedActions);
-          const assistantMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text: parsed?.text || "Here's what I found.",
-            actions: suggested.length > 0 ? suggested : allowedActions,
-            uiCard: parsed?.uiCard || null,
-            stepId: currentStepId,
-            isLLM: true,
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-        } catch (err) {
-          const assistantMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text:
-              "I can help explain. An itemized statement usually comes from your provider's billing office or patient portal. If you don't have it, try \"Request from provider\".",
-            actions: getWorkflowStep(activeWorkflow, currentStepId)?.assistant?.actions || [],
-            stepId: currentStepId,
-            isLLM: false,
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-        } finally {
-          setIsLoading(false);
-        }
-        return;
-      }
-
-      if (detectedWorkflow && !activeWorkflow) {
-        // Start the detected workflow
-        setTimeout(() => {
-          const flow = WORKFLOW_REGISTRY[detectedWorkflow];
-          const firstStep = getWorkflowStep(detectedWorkflow, "entry");
-          const card = WORKFLOW_CARDS.find((w) => w.id === detectedWorkflow);
-
-          setActiveWorkflow(detectedWorkflow);
-          setCurrentStepId("entry");
-          setWorkflowData(flow.mockData || {});
-            setActiveLoopId(getLoopId(detectedWorkflow));
-
-          const assistantMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text: firstStep?.assistant?.text || "Let me help you with that.",
-            actions: firstStep?.assistant?.actions || [],
-            uiCard: firstStep?.assistant?.uiCard || null,
-            stepId: "entry",
-          };
-
-          setMessages((prev) => [...prev, assistantMessage]);
-            upsertOpenLoop({
-              loopId: getLoopId(detectedWorkflow),
-              workflowId: detectedWorkflow,
-              status: "active",
-              currentStepId: "entry",
-              workflowData: flow.mockData || {},
-              nextRequired: getNextRequired("entry"),
-              recap: buildRecap(detectedWorkflow, flow.mockData || {}, "entry"),
-              title: getLoopTitle(detectedWorkflow, flow.mockData || {}),
-            });
-            refreshOpenLoops();
-          setIsLoading(false);
-        }, 600);
-      } else {
-        // Freeform conversation - try gateway, fallback to simple response
-        try {
-          const apiKey = import.meta.env.VITE_WEX_AI_GATEWAY_KEY || "";
-          if (apiKey) {
-            const history = buildHistoryForLLM(messages);
-            const llmMessages = buildAgentMessages({ input: trimmed, history });
-            const { parsed } = await callWexAIGateway({ messages: llmMessages, apiKey });
-
-            const assistantMessage = {
-              id: Date.now() + 1,
-              role: "assistant",
-              text: parsed?.text || "I'm here to help. What would you like to know?",
-              actions: Array.isArray(parsed?.actions) ? parsed.actions.map((t, i) => ({ id: `llm_${i}`, label: t })) : [],
-              uiCard: parsed?.uiCard || null,
-              isLLM: true,
-            };
-            setMessages((prev) => [...prev, assistantMessage]);
-          } else {
-            // No gateway key - simple fallback
-            const assistantMessage = {
-              id: Date.now() + 1,
-              role: "assistant",
-              text: `I understand you're asking about "${trimmed}". Try clicking one of the workflow buttons above to see a scripted demo, or ask about claims, cards, bank accounts, or COBRA.`,
-              actions: [
-                { id: "claim", label: "Help with a claim" },
-                { id: "card", label: "Card issue" },
-                { id: "bank", label: "Set up direct deposit" },
-              ],
-            };
-            setMessages((prev) => [...prev, assistantMessage]);
-          }
-        } catch (err) {
-          console.error("Gateway error:", err);
-          const assistantMessage = {
-            id: Date.now() + 1,
-            role: "assistant",
-            text: "I encountered an issue. Try one of the scripted workflows to see the full experience.",
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-        }
+      bus.on("thinking", () => setIsLoading(true));
+      bus.on("tool_call", ({ name, args, id }) => {
+        setToolCalls((prev) => [...prev, { id: id || `tc_${Date.now()}`, name, args, result: null }]);
+        setActiveToolId(id || `tc_${Date.now()}`);
+      });
+      bus.on("tool_result", ({ name, result, id }) => {
+        setToolCalls((prev) => prev.map((tc) => (tc.id === id || tc.name === name) && tc.result === null ? { ...tc, result } : tc));
+        setActiveToolId(null);
+      });
+      bus.on("complete", ({ message, actions, ui_card }) => {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: message, actions: actions || [], uiCard: ui_card || null }]);
         setIsLoading(false);
-      }
+        setActiveToolId(null);
+        refreshOpenLoops();
+      });
+      bus.on("error", ({ message: errMsg }) => {
+        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: errMsg || "Something went wrong.", isError: true }]);
+        setIsLoading(false);
+        setActiveToolId(null);
+      });
+
+      agentRef.current = agent;
+      setActiveSessionId(sessionId);
+      setShowPicker(false);
+      setToolCalls([]);
+
+      const resumeMessages = saved.messages
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m, i) => ({
+          id: Date.now() + i,
+          role: m.role,
+          text: m.content,
+          actions: m.__actions || [],
+          uiCard: m.__uiCard || null,
+        }));
+
+      setMessages(resumeMessages);
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 9999,
+          role: "system",
+          type: "event",
+          text: "Session resumed",
+        },
+      ]);
     },
-    [input, isLoading, messages, activeWorkflow, currentStepId, workflowData, refreshOpenLoops]
+    [refreshOpenLoops],
   );
 
-  // Get current workflow progress
-  const getWorkflowProgress = () => {
-    if (!activeWorkflow) return null;
-    const flow = WORKFLOW_REGISTRY[activeWorkflow];
-    if (!flow) return null;
-    const currentIndex = flow.steps.findIndex((s) => s.id === currentStepId);
-    return {
-      current: currentIndex + 1,
-      total: flow.steps.length,
-      percentage: ((currentIndex + 1) / flow.steps.length) * 100,
-    };
-  };
+  const handleDismissLoop = useCallback(
+    (sessionId) => {
+      deleteSession(sessionId);
+      refreshOpenLoops();
+    },
+    [refreshOpenLoops],
+  );
 
-  const progress = getWorkflowProgress();
+  // JSON-render action handlers
+  const jsonActionHandlers = useMemo(
+    () => ({
+      submit_form: () => {
+        const agent = getAgent();
+        agent.send("Form submitted");
+      },
+      upload_file: () => {
+        fileInputRef.current?.click();
+      },
+      confirm_action: (params) => {
+        const agent = getAgent();
+        agent.send(`Confirmed: ${params?.actionId || "action"}`);
+      },
+      open_details: (params) => {
+        const agent = getAgent();
+        agent.send(`Show me details for ${params?.id || "this item"}`);
+      },
+    }),
+    [getAgent],
+  );
+
+  // ---- Derived state ----
+  const hasConversation = messages.length > 0;
+  const recentTools = toolCalls.slice(-6);
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-gradient-to-br from-slate-50 via-white to-blue-50/30">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#F8FAFC]">
+      {/* Ambient background blurs */}
+      <div className="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-[#1C6EFF]/15 rounded-full blur-[120px] pointer-events-none mix-blend-multiply" />
+      <div className="fixed top-[15%] right-[-8%] w-[30%] h-[30%] bg-[#C8102E]/8 rounded-full blur-[120px] pointer-events-none mix-blend-multiply" />
+
       {/* Header */}
-      <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="flex items-center gap-4">
+      <header className="flex items-center justify-between px-3 py-3 sm:px-6 sm:py-4 border-b border-white/20 bg-white/60 backdrop-blur-xl shadow-sm relative z-10">
+        <div className="flex items-center gap-3 sm:gap-4">
           <button
-            onClick={() => onViewChange?.("drafts-index")}
-            className="p-2 rounded-xl hover:bg-slate-100 transition-colors"
-            title="Back to drafts"
+            onClick={handleClose}
+            className="p-2 rounded-xl hover:bg-[#EDF1FF] transition-colors"
+            title="Back"
           >
-            <ArrowLeft className="w-5 h-5 text-slate-600" />
+            <ArrowLeft className="w-5 h-5 text-[#7A87B2]" />
           </button>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center shadow-lg shadow-[#172DA1]/20">
-              <Sparkles className="w-5 h-5 text-white" />
-            </div>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <img src={wexLogoRed} alt="WEX Logo" className="h-7 sm:h-8" />
+            <div className="h-6 w-px bg-[#E1E8FF] hidden sm:block" />
             <div>
-              <h1 className="text-lg font-bold text-slate-900">
+              <h1 className="text-base sm:text-lg font-bold text-[#172DA1]">
                 WEX Assistant
               </h1>
-              <p className="text-xs text-slate-500">
-                {activeWorkflow
-                  ? `${WORKFLOW_CARDS.find((w) => w.id === activeWorkflow)?.label} Flow`
-                  : "Fullscreen Chat Experience"}
-              </p>
             </div>
+          </div>
+          <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#EDF1FF] to-white border border-[#E1E8FF] text-[#172DA1] text-[10px] font-bold tracking-widest uppercase shadow-sm">
+            <Sparkles size={12} className="text-[#1C6EFF]" fill="currentColor" />
+            Intelligent Assistant
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {activeWorkflow && progress && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 text-sm">
-              <Clock className="w-4 h-4 text-slate-500" />
-              <span className="text-slate-600">
-                Step {progress.current}/{progress.total}
-              </span>
-            </div>
-          )}
-          {(activeWorkflow || messages.length > 0) && (
+        <div className="flex items-center gap-2 sm:gap-3">
+          {hasConversation && (
             <button
               onClick={handleReset}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors"
+              className="flex items-center gap-2 px-2 sm:px-4 py-2 text-sm font-medium text-[#5D688C] hover:text-[#172DA1] hover:bg-[#EDF1FF] rounded-xl transition-colors"
+              title="Reset"
             >
               <RotateCcw className="w-4 h-4" />
-              Reset
+              <span className="hidden sm:inline">Reset</span>
             </button>
           )}
           <button
-            onClick={() => onViewChange?.("drafts-index")}
-            className="p-2 rounded-xl hover:bg-slate-100 transition-colors"
+            onClick={handleClose}
+            className="p-2 rounded-xl hover:bg-[#EDF1FF] transition-colors"
             title="Close"
           >
-            <X className="w-5 h-5 text-slate-600" />
+            <X className="w-5 h-5 text-[#7A87B2]" />
           </button>
         </div>
       </header>
@@ -770,109 +769,135 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
         <div className="flex-1 flex flex-col">
           {/* Messages Area */}
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-3xl mx-auto px-6 py-8">
+            <div className="max-w-3xl mx-auto px-3 py-6 sm:px-6 sm:py-8">
               <AnimatePresence mode="popLayout">
-                {/* Workflow Picker (shown when no active workflow) */}
-                {showWorkflowPicker && messages.length === 0 && (
+                {/* Goal Picker */}
+                {showPicker && messages.length === 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -20 }}
                     className="space-y-8"
                   >
-                    <div className="text-center py-6">
-                      <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center mx-auto mb-5 shadow-xl shadow-[#172DA1]/25">
-                        <Sparkles className="w-10 h-10 text-white" />
+                    <div className="text-center py-4 sm:py-8">
+                      <div className="mx-auto mb-6 sm:mb-8 flex justify-center">
+                        <SiriOrb
+                          size="96px"
+                          colors={wexOrbColors}
+                          animationDuration={15}
+                        />
                       </div>
-                      <h2 className="text-3xl font-bold text-slate-900 mb-3">
-                        Good afternoon, Sarah
+                      <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[#172DA1] mb-3">
+                        How can I{" "}
+                        <span className="bg-gradient-to-r from-[#C8102E] to-[#172DA1] bg-clip-text text-transparent">
+                          help you today
+                        </span>
+                        , Sarah?
                       </h2>
-                      <p className="text-lg text-slate-600 max-w-lg mx-auto">
-                        Start a workflow to test reactive chat flows, or type a message below.
+                      <p className="text-base sm:text-lg text-[#5D688C] max-w-lg mx-auto">
+                        Pick a common task below or just tell me what you need.
                       </p>
                     </div>
 
+                    {/* Open Loops (paused sessions) */}
                     {openLoops.length > 0 && (
-                      <div className="bg-white/80 border border-slate-200 rounded-2xl p-5 shadow-sm">
-                        <div className="flex items-center justify-between mb-4">
-                          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                            <Clock className="w-4 h-4 text-[#1C6EFF]" />
-                            Open Loops
-                          </div>
-                          <span className="text-[10px] font-bold uppercase tracking-widest text-[#C8102E]">
-                            Needs action
-                          </span>
-                        </div>
-                        <div className="space-y-3">
-                          {openLoops.map((loop) => (
-                            <div
-                              key={loop.loopId}
-                              className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-4 rounded-xl border border-slate-200 bg-white"
-                            >
-                              <div className="space-y-1">
-                                <div className="text-sm font-semibold text-slate-900">
-                                  {loop.title || "Open workflow"}
-                                </div>
-                                <div className="text-xs text-slate-500">
-                                  {loop.nextRequired?.label || "Resume to continue"}
-                                </div>
-                                {loop.lastUpdatedAt && (
-                                  <div className="text-[10px] text-slate-400">
-                                    Updated {new Date(loop.lastUpdatedAt).toLocaleDateString("en-US")}
-                                  </div>
-                                )}
-                              </div>
+                      <AIGlowBorder
+                        borderRadius="1.5rem"
+                        duration={4000}
+                        containerClassName="w-full"
+                        glowIntensity="subtle"
+                        showBehindGlow={false}
+                      >
+                        <div className="bg-white rounded-[22px] p-5 relative overflow-hidden">
+                          <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-bl from-[#EDF1FF]/50 to-transparent rounded-bl-[80px] pointer-events-none opacity-50" />
+                          <div className="relative z-10">
+                            <div className="flex items-center justify-between mb-4">
                               <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => handleResumeOpenLoop(loop.loopId)}
-                                  className="px-4 py-2 text-xs font-bold rounded-xl bg-[#172DA1] text-white shadow-sm hover:opacity-95"
-                                >
-                                  Resume
-                                </button>
-                                <button
-                                  onClick={() => handleDismissOpenLoop(loop.loopId)}
-                                  className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900"
-                                >
-                                  Dismiss
-                                </button>
+                                <Clock className="w-4 h-4 text-[#1C6EFF]" />
+                                <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-[#172DA1]">
+                                  Continue where you left off
+                                </h3>
                               </div>
+                              <span className="text-[10px] font-bold uppercase tracking-widest text-[#C8102E] bg-[#FFF0F2] px-2 py-0.5 rounded-full">
+                                Waiting on you
+                              </span>
                             </div>
-                          ))}
+                            <div className="space-y-3">
+                              {openLoops.map((loop) => (
+                                <div
+                                  key={loop.sessionId}
+                                  className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-4 rounded-xl border border-[#E1E8FF] bg-[#FAFCFF]"
+                                >
+                                  <div className="space-y-1">
+                                    <div className="text-sm font-bold text-[#172DA1]">
+                                      {loop.title || "Open conversation"}
+                                    </div>
+                                    <div className="text-[11px] text-[#5D688C] font-medium">
+                                      {loop.messageCount} messages
+                                      {loop.lastToolCalls.length > 0 &&
+                                        ` · Last: ${TOOL_LABELS[loop.lastToolCalls.at(-1)?.name] || loop.lastToolCalls.at(-1)?.name}`}
+                                    </div>
+                                    <div className="text-[10px] text-[#7A87B2]">
+                                      Updated{" "}
+                                      {new Date(loop.updatedAt).toLocaleDateString("en-US")}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      onClick={() => handleResumeSession(loop.sessionId)}
+                                      className="px-4 py-2 text-xs font-bold rounded-xl bg-[#172DA1] text-white shadow-sm hover:opacity-95"
+                                    >
+                                      Resume
+                                    </button>
+                                    <button
+                                      onClick={() => handleDismissLoop(loop.sessionId)}
+                                      className="w-9 h-9 rounded-xl border border-[#E1E8FF] text-[#7A87B2] hover:text-[#172DA1] hover:border-[#172DA1]/20 transition-colors flex items-center justify-center"
+                                      title="Dismiss"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         </div>
-                      </div>
+                      </AIGlowBorder>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {WORKFLOW_CARDS.map((workflow) => (
+                    {/* Goal cards — 2-column glassmorphic grid */}
+                    <div className="w-full max-w-2xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {GOAL_CARDS.map((card) => (
                         <motion.button
-                          key={workflow.id}
-                          onClick={() => handleStartWorkflow(workflow.id)}
-                          className={`group flex items-start gap-4 p-5 rounded-2xl border ${workflow.borderColor} ${workflow.bgColor} hover:shadow-lg transition-all text-left`}
-                          whileHover={{ scale: 1.02, y: -2 }}
+                          key={card.id}
+                          onClick={() => handleStartGoal(card.goal, card.label)}
+                          className="group relative flex items-start gap-4 p-5 bg-white/70 backdrop-blur-md border border-white/60 rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.08)] hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-300 text-left overflow-hidden"
                           whileTap={{ scale: 0.98 }}
                         >
-                          <div
-                            className={`w-12 h-12 rounded-xl bg-white flex items-center justify-center ${workflow.color} shadow-sm group-hover:shadow-md transition-shadow`}
-                          >
-                            <workflow.icon className="w-6 h-6" />
+                          {/* Hover highlight overlay */}
+                          <div className="absolute inset-0 bg-gradient-to-br from-white/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
+
+                          {/* Gradient icon container */}
+                          <div className={`relative flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-[1.15rem] ${card.gradient} ${card.iconShadow} shadow-lg ring-1 ring-inset ring-white/20 transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3`}>
+                            <div className="absolute inset-0 rounded-[1.15rem] bg-gradient-to-b from-white/30 to-transparent opacity-60 pointer-events-none" />
+                            <card.icon className="relative z-10 w-[22px] h-[22px] text-white drop-shadow-sm" />
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-semibold text-slate-900 text-lg">
-                              {workflow.label}
+
+                          <div className="flex-1 pt-0.5">
+                            <div className="font-semibold text-[#172DA1] mb-0.5">
+                              {card.label}
                             </div>
-                            <div className="text-sm text-slate-600 mt-0.5">
-                              {workflow.description}
+                            <div className="text-sm text-[#5D688C] line-clamp-1">
+                              {card.description}
                             </div>
                           </div>
-                          <ChevronRight className="w-5 h-5 text-slate-400 mt-3 group-hover:translate-x-1 transition-transform" />
                         </motion.button>
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-3 justify-center text-sm text-slate-500">
-                      <Info className="w-4 h-4" />
-                      <span>Or type a question below to start a freeform conversation</span>
-                    </div>
+                    <p className="text-center text-[13px] text-[#7A87B2]">
+                      Or type anything below — the assistant will figure out how to help.
+                    </p>
                   </motion.div>
                 )}
 
@@ -883,25 +908,23 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    className={`mb-6 ${
-                      message.role === "user" ? "flex justify-end" : ""
-                    }`}
+                    transition={{ delay: Math.min(idx * 0.03, 0.3) }}
+                    className={`mb-6 ${message.role === "user" ? "flex justify-end" : ""}`}
                   >
                     {message.type === "event" ? (
-                      // System event message
-                      <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-gradient-to-r from-slate-100 to-slate-50 text-slate-600 text-sm mx-auto border border-slate-200">
+                      <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-gradient-to-r from-[#EDF1FF] to-[#F5F8FF] text-[#172DA1] text-sm mx-auto border border-[#E1E8FF]">
                         <AlertCircle className="w-4 h-4" />
                         {message.text}
                       </div>
                     ) : message.role === "user" ? (
-                      // User message
-                      <div className="max-w-[75%]">
-                        <div className={`px-5 py-3 rounded-2xl rounded-br-md ${
-                          message.isActionClick 
-                            ? "bg-[#172DA1]/10 text-[#172DA1] border border-[#172DA1]/20" 
-                            : "bg-gradient-to-br from-[#172DA1] to-[#0f1f6b] text-white shadow-lg shadow-[#172DA1]/20"
-                        }`}>
+                      <div className="max-w-[85%] sm:max-w-[75%]">
+                        <div
+                          className={`px-5 py-3.5 text-[15px] leading-relaxed rounded-[1.5rem] rounded-br-[0.4rem] ${
+                            message.isActionClick
+                              ? "bg-[#172DA1]/10 text-[#172DA1] border border-[#172DA1]/20"
+                              : "bg-gradient-to-br from-[#172DA1] to-[#0f1f6b] text-white shadow-lg shadow-[#172DA1]/20"
+                          }`}
+                        >
                           {message.text}
                         </div>
                         {message.attachment && (
@@ -912,29 +935,45 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
                         )}
                       </div>
                     ) : (
-                      // Assistant message
-                      <div className="max-w-[90%]">
-                        <div className="flex items-start gap-4">
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#172DA1]/20">
-                            <Sparkles className="w-5 h-5 text-white" />
+                      <div className="max-w-full sm:max-w-[90%]">
+                        <div className="flex items-start gap-3 sm:gap-4">
+                          <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-[0.8rem] bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#172DA1]/20 ring-1 ring-inset ring-white/20">
+                            <div className="absolute inset-0 rounded-[0.8rem] bg-gradient-to-b from-white/30 to-transparent opacity-60 pointer-events-none" />
+                            <Sparkles className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-white relative z-10" />
                           </div>
                           <div className="flex-1 space-y-4">
-                            {/* Text content */}
-                            <div className="px-5 py-4 rounded-2xl rounded-tl-md bg-white border border-slate-200 shadow-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-                              {message.text}
+                            <div
+                              className={`px-5 py-4 rounded-[1.5rem] rounded-tl-[0.4rem] shadow-sm text-[15px] leading-relaxed ${
+                                message.isError
+                                  ? "bg-[#FFF0F2] border border-[#FFD6DB] text-[#C8102E]"
+                                  : "bg-white/90 backdrop-blur-md border border-white/80 text-[#172DA1]"
+                              }`}
+                            >
+                              <ReactMarkdown
+                                components={{
+                                  p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
+                                  strong: ({ children }) => <strong className="font-bold">{children}</strong>,
+                                  em: ({ children }) => <em className="italic">{children}</em>,
+                                  ul: ({ children }) => <ul className="list-disc pl-4 space-y-0.5 my-1">{children}</ul>,
+                                  ol: ({ children }) => <ol className="list-decimal pl-4 space-y-0.5 my-1">{children}</ol>,
+                                  li: ({ children }) => <li>{children}</li>,
+                                  code: ({ children }) => <code className="bg-[#EDF1FF] px-1 py-0.5 rounded text-xs font-mono">{children}</code>,
+                                }}
+                              >
+                                {message.text}
+                              </ReactMarkdown>
                             </div>
 
-                            {/* UI Card from workflow */}
                             {message.uiCard && (
                               <motion.div
                                 initial={{ opacity: 0, y: 10 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ delay: 0.2 }}
-                                className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
+                                className="rounded-2xl border border-[#E1E8FF] bg-white shadow-sm overflow-hidden"
                               >
                                 <JSONUIProvider
                                   registry={jsonRenderRegistry}
-                                  initialData={workflowData}
+                                  initialData={getDataBindingContext()}
                                   actionHandlers={jsonActionHandlers}
                                 >
                                   <Renderer
@@ -945,7 +984,6 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
                               </motion.div>
                             )}
 
-                            {/* Action buttons */}
                             {message.actions && message.actions.length > 0 && (
                               <motion.div
                                 initial={{ opacity: 0 }}
@@ -956,9 +994,9 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
                                 {message.actions.map((action, actionIdx) => (
                                   <button
                                     key={actionIdx}
-                                    onClick={() => handleAction(action, message.stepId)}
+                                    onClick={() => handleActionClick(action)}
                                     disabled={isLoading}
-                                    className="px-4 py-2.5 text-sm font-medium rounded-xl border border-[#172DA1]/20 text-[#172DA1] bg-[#172DA1]/5 hover:bg-[#172DA1]/10 hover:border-[#172DA1]/30 transition-all disabled:opacity-50"
+                                    className="px-4 py-2 bg-white/80 backdrop-blur-md border border-[#172DA1]/15 rounded-full text-[13px] font-semibold text-[#172DA1] shadow-sm hover:shadow hover:bg-white hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50"
                                   >
                                     {action.label}
                                   </button>
@@ -972,17 +1010,27 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
                   </motion.div>
                 ))}
 
+                {/* Thinking block — shown while agent is working with tools */}
+                {isLoading && toolCalls.length > 0 && (
+                  <ThinkingBlock
+                    toolCalls={toolCalls}
+                    activeToolId={activeToolId}
+                    isLoading={isLoading}
+                  />
+                )}
+
                 {/* Loading indicator */}
-                {isLoading && (
+                {isLoading && toolCalls.length === 0 && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-start gap-4 mb-6"
+                    className="flex items-start gap-3 sm:gap-4 mb-6"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center shadow-lg shadow-[#172DA1]/20">
-                      <Sparkles className="w-5 h-5 text-white" />
+                    <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-[0.8rem] bg-gradient-to-br from-[#C8102E] to-[#172DA1] flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#172DA1]/20 ring-1 ring-inset ring-white/20">
+                      <div className="absolute inset-0 rounded-[0.8rem] bg-gradient-to-b from-white/30 to-transparent opacity-60 pointer-events-none" />
+                      <Sparkles className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-white relative z-10" />
                     </div>
-                    <div className="px-5 py-4 rounded-2xl rounded-tl-md bg-white border border-slate-200 shadow-sm">
+                    <div className="px-5 py-4 rounded-[1.5rem] rounded-tl-[0.4rem] bg-white/90 backdrop-blur-md border border-white/80 shadow-sm">
                       <div className="flex gap-1.5">
                         <span
                           className="w-2 h-2 bg-[#172DA1]/40 rounded-full animate-bounce"
@@ -1006,167 +1054,126 @@ export default function AdaptiveFlowFullscreen({ onViewChange }) {
           </div>
 
           {/* Input Area */}
-          <div className="border-t border-slate-200/80 bg-white/80 backdrop-blur-md px-6 py-5">
+          <div className="bg-gradient-to-t from-[#F8FAFC] via-[#F8FAFC]/95 to-transparent pt-8 pb-4 sm:pb-6 px-3 sm:px-6 relative z-10">
             <form onSubmit={handleSubmit} className="max-w-3xl mx-auto">
-              <div className="relative">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,.pdf"
-                  className="hidden"
-                  onChange={handleFileSelected}
-                />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf"
+                className="hidden"
+                onChange={handleFileSelected}
+              />
+              <div className="bg-white shadow-[0_10px_40px_rgba(0,0,0,0.08)] border border-[#E1E8FF]/60 rounded-[2rem] p-2 pl-4 flex items-center gap-2 transition-all focus-within:ring-4 focus-within:ring-[#172DA1]/10 focus-within:border-[#172DA1]/30">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-2 text-[#7A87B2] hover:text-[#172DA1] transition-colors rounded-full hover:bg-[#EDF1FF] flex-shrink-0"
+                  title="Attach receipt"
+                >
+                  <Paperclip className="w-5 h-5" />
+                </button>
                 <input
                   ref={inputRef}
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Type a message or ask a question..."
-                  className="w-full px-6 py-4 pr-16 rounded-2xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#172DA1]/20 focus:border-[#172DA1] text-slate-900 placeholder:text-slate-400 transition-all shadow-sm"
+                  className="flex-1 bg-transparent border-none outline-none text-[#172DA1] placeholder:text-[#B1C0EE] py-3 text-sm sm:text-base"
                   disabled={isLoading}
                 />
                 <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="absolute right-14 top-1/2 -translate-y-1/2 w-10 h-10 rounded-xl text-[#172DA1] hover:bg-[#172DA1]/10 transition-colors"
-                  title="Attach receipt"
-                >
-                  <Paperclip className="w-5 h-5" />
-                </button>
-                <button
                   type="submit"
                   disabled={!input.trim() || isLoading}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-xl bg-gradient-to-br from-[#C8102E] to-[#a00d25] text-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-[#C8102E]/25 transition-all"
+                  className={`p-3 rounded-full flex items-center justify-center transition-all duration-300 flex-shrink-0 ${
+                    input.trim().length > 0 && !isLoading
+                      ? "bg-gradient-to-br from-[#C8102E] to-[#a00d25] text-white shadow-md hover:shadow-lg hover:shadow-[#C8102E]/25 hover:scale-105 active:scale-95"
+                      : "bg-[#F0F4FF] text-[#B1C0EE] cursor-not-allowed"
+                  }`}
                 >
-                  <Send className="w-5 h-5" />
+                  <ArrowUp className="w-5 h-5" strokeWidth={2.5} />
                 </button>
               </div>
-              <p className="text-center text-xs text-slate-400 mt-3">
-                Session-only • Resets on refresh • For user testing
+              <p className="text-center text-xs text-[#7A87B2] mt-3 font-medium tracking-wide">
+                Agent-native · Tools: {toolCalls.length} called
+                {!import.meta.env.VITE_WEX_AI_GATEWAY_KEY && " · Local fallback mode"}
               </p>
             </form>
           </div>
         </div>
 
-        {/* Workbench Panel (shows active workflow context) */}
-        {activeWorkflow && (
+        {/* Workbench Panel — tool call history + session context */}
+        {hasConversation && (
           <motion.aside
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="w-80 border-l border-slate-200/80 bg-slate-50/50 p-6 hidden lg:block"
+            className="w-80 border-l border-white/60 bg-slate-50/40 backdrop-blur-2xl p-6 hidden lg:flex lg:flex-col overflow-y-auto"
           >
-            <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">
-              Active Workflow
+            <h3 className="text-[11px] font-bold tracking-widest text-[#7A87B2] uppercase mb-5">
+              Agent Activity
             </h3>
-            <div className="space-y-5">
-              {(() => {
-                const workflow = WORKFLOW_CARDS.find(
-                  (w) => w.id === activeWorkflow
-                );
-                if (!workflow) return null;
-                return (
-                  <>
-                    <div
-                      className={`p-5 rounded-2xl border ${workflow.borderColor} ${workflow.bgColor}`}
-                    >
-                      <div className="flex items-center gap-3 mb-3">
-                        <div
-                          className={`w-10 h-10 rounded-xl bg-white flex items-center justify-center ${workflow.color} shadow-sm`}
-                        >
-                          <workflow.icon className="w-5 h-5" />
-                        </div>
-                        <div className="font-semibold text-slate-900">
-                          {workflow.label}
-                        </div>
-                      </div>
-                      <p className="text-sm text-slate-600">
-                        {workflow.description}
-                      </p>
-                    </div>
+            <div className="flex flex-col gap-4">
+              {/* Tool call log */}
+              <div className="bg-white/80 backdrop-blur-md border border-white rounded-2xl p-4 shadow-[0_4px_20px_rgb(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.05)] transition-all">
+                <div className="flex items-center gap-2 mb-3">
+                  <Database className="w-4 h-4 text-[#1C6EFF]" />
+                  <h4 className="text-[14px] font-semibold text-[#172DA1]">
+                    Tool Calls ({toolCalls.length})
+                  </h4>
+                </div>
+                {recentTools.length === 0 ? (
+                  <p className="text-xs text-[#B1C0EE]">No tool calls yet</p>
+                ) : (
+                  <ul className="flex flex-col gap-2.5">
+                    {recentTools.map((tc) => (
+                      <li
+                        key={tc.id}
+                        className="flex items-center gap-3 text-[13px]"
+                      >
+                        {tc.result === null ? (
+                          <Loader2 className="w-4 h-4 text-[#172DA1] animate-spin flex-shrink-0" />
+                        ) : tc.result?.error ? (
+                          <X className="w-4 h-4 text-[#C8102E] flex-shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4 text-[#00C48C] flex-shrink-0" />
+                        )}
+                        <span className="text-[#5D688C] truncate">
+                          {TOOL_LABELS[tc.name] || tc.name}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
 
-                    {progress && (
-                      <div className="p-4 rounded-xl bg-white border border-slate-200">
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-sm font-medium text-slate-700">
-                            Progress
-                          </span>
-                          <span className="text-sm text-slate-500">
-                            {progress.current} of {progress.total}
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                          <motion.div
-                            className="h-full bg-gradient-to-r from-[#172DA1] to-[#C8102E] rounded-full"
-                            initial={{ width: 0 }}
-                            animate={{ width: `${progress.percentage}%` }}
-                            transition={{ duration: 0.5, ease: "easeOut" }}
-                          />
-                        </div>
+              {/* Architecture badge */}
+              <div className="bg-gradient-to-br from-[#EDF1FF]/50 to-[#FFF0F2]/30 backdrop-blur-md border border-[#172DA1]/10 rounded-2xl p-4 shadow-[0_4px_20px_rgb(0,0,0,0.02)]">
+                <h4 className="text-[14px] font-semibold text-[#172DA1] mb-3">
+                  Agent-Native Architecture
+                </h4>
+                <ul className="flex flex-col gap-2.5">
+                  {[
+                    "Tool-calling loop (not scripted)",
+                    "18 atomic tools with entity store",
+                    "Explicit completion signal",
+                    "Event-driven UI rendering",
+                    "Session checkpoint/resume",
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2.5 text-[12px] text-[#5D688C]">
+                      <div className="mt-0.5 bg-[#00C48C]/15 text-[#00C48C] rounded-full p-0.5 flex-shrink-0">
+                        <Check className="w-2.5 h-2.5" strokeWidth={3} />
                       </div>
-                    )}
-
-                    <div className="p-4 rounded-xl bg-white border border-slate-200">
-                      <h4 className="text-sm font-medium text-slate-700 mb-3">
-                        JTBD Mapping
-                      </h4>
-                      <ul className="space-y-2 text-sm text-slate-600">
-                        {activeWorkflow === "claim_denied" && (
-                          <>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>View claim status</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Appeal denied claim</span>
-                            </li>
-                          </>
-                        )}
-                        {activeWorkflow === "card_declined" && (
-                          <>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Understand decline reason</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Resolve payment issue</span>
-                            </li>
-                          </>
-                        )}
-                        {activeWorkflow === "add_bank" && (
-                          <>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Set up direct deposit</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Receive reimbursement</span>
-                            </li>
-                          </>
-                        )}
-                        {activeWorkflow === "cobra_enroll" && (
-                          <>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Continue health coverage</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" />
-                              <span>Understand COBRA costs</span>
-                            </li>
-                          </>
-                        )}
-                      </ul>
-                    </div>
-                  </>
-                );
-              })()}
+                      <span className="leading-tight">{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </motion.aside>
         )}
       </div>
+
+      {/* Bottom atmospheric glow */}
+      <div className="fixed bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-[#172DA1]/8 blur-[150px] rounded-full pointer-events-none z-[-1]" />
     </div>
   );
 }

@@ -5,7 +5,7 @@
 
 :root {
   /* Primary Colors - WEX Red */
-  --primary-color: #C8102E;
+  --primary-color: #172DA1;
   --primary-color-text: #ffffff;
   --primary-50: #FFE5E9;
   --primary-100: #FFB8C4;
@@ -28,6 +28,8 @@
 
   /* Text Colors - WEX Blues */
   --text-color: #172DA1;
+  --font-ui: 'Inter', system-ui, sans-serif;
+  --font-marketing: 'Poppins', system-ui, sans-serif;
   --text-color-secondary: #5D688C;
   --text-muted-color: #7A87B2;
   --text-color-disabled: #B1C0EE;
@@ -64,7 +66,7 @@
 
 /* PrimeReact Component Overrides */
 .p-component {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: var(--text-color);
 }
 
@@ -75,13 +77,13 @@
 }
 
 .p-button-primary {
-  background: linear-gradient(135deg, var(--primary-color), #FF032B);
+  background: var(--primary-color);
   border: none;
 }
 
 .p-button-primary:hover {
-  background: linear-gradient(135deg, #FF032B, #FF3355);
-  box-shadow: 0 4px 12px rgba(200, 16, 46, 0.3);
+  background: #1C6EFF;
+  box-shadow: 0 4px 12px rgba(23, 45, 161, 0.3);
 }
 
 .p-card {

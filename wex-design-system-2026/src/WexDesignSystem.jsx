@@ -49,7 +49,7 @@ import wexLogoRed from './assets/wex_logo_red.svg';
  * Hero Gradient          from-[#2E0055] via-[#172DA1] to-[#C8102E]
  * Data Line Gradient     from-[#8C0026] via-[#C8102E] to-[#FFBC00]
  * Glass Surface          from-[#FFFFFF] to-[#E6EEFF]
- * Dark Mode              from-[#5B0024] to-[#120046]
+ * Dark Mode              linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(140,0,38,1) 0%, rgba(46,0,85,1) 66%)
  * 
  * ═══════════════════════════════════════════════════════════════════════════════
  */
@@ -219,7 +219,7 @@ const WexDesignSystem = () => {
               </div>
 
               <div className="space-y-3">
-                <div className="h-24 rounded-2xl bg-gradient-to-r from-[#5B0024] to-[#120046] shadow-inner"></div>
+                <div className="h-24 rounded-2xl shadow-inner" style={{ background: 'linear-gradient(90deg, rgba(0, 0, 0, 1) 0%, rgba(140, 0, 38, 1) 0%, rgba(46, 0, 85, 1) 66%)' }}></div>
                 <p className="text-xs font-bold text-[#172DA1]">Dark Mode Base</p>
                 <p className="text-[10px] text-[#7A87B2]">Red/Purple Deep Gradient</p>
               </div>
@@ -254,6 +254,57 @@ const WexDesignSystem = () => {
             <h2 className="text-xl font-semibold uppercase tracking-wider text-[#5D688C] mb-10 flex items-center gap-3">
               <span className="w-8 h-[2px] bg-gradient-to-r from-[#C8102E] to-[#FF032B] rounded-full"></span> 02. Typography & Content
             </h2>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-[#5D688C] mb-10">
+              <span className="px-3 py-1 rounded-full bg-[#C8102E]/10 text-[#C8102E] font-semibold uppercase tracking-wide text-xs">Marketing: Poppins</span>
+              <span className="px-3 py-1 rounded-full bg-[#172DA1]/10 text-[#172DA1] font-semibold uppercase tracking-wide text-xs">UI: Inter</span>
+              <span className="text-sm">Use Poppins for headlines and subheads in marketing; keep Inter for all UI and product text.</span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-12">
+              <div className="bg-white/80 border border-[#E1E8FF]/80 rounded-2xl p-6 shadow-sm">
+                <div className="flex items-center justify-between mb-4">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#C8102E]">Marketing Headlines</span>
+                  <span className="text-xs font-mono text-[#7A87B2]">Poppins</span>
+                </div>
+                <div className="space-y-5 font-display text-[#172DA1]">
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Display / 56-72</p>
+                    <p className="text-4xl md:text-5xl font-bold leading-tight">Move faster with confidence.</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Headline / 32-40</p>
+                    <p className="text-2xl md:text-3xl font-semibold">Payments built for scale.</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Subhead / 20-24</p>
+                    <p className="text-lg md:text-xl font-medium text-[#5D688C]">A clearer way to manage spend.</p>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-gradient-to-br from-[#FFFFFF] to-[#F9FBFF] border border-[#E1E8FF]/80 rounded-2xl p-6 shadow-sm">
+                <div className="flex items-center justify-between mb-4">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#172DA1]">UI & Product Text</span>
+                  <span className="text-xs font-mono text-[#7A87B2]">Inter</span>
+                </div>
+                <div className="space-y-5 text-[#172DA1]">
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Section Title / 18-24</p>
+                    <p className="text-lg md:text-xl font-semibold">Account Overview</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Body / 14-16</p>
+                    <p className="text-sm md:text-base text-[#5D688C]">View balances, recent activity, and alerts in one place.</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-mono text-[#7A87B2] mb-1">Label + Button / 12-14</p>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#7A87B2]">Usage</span>
+                      <button className="text-sm font-semibold text-white bg-gradient-to-r from-[#C8102E] to-[#FF032B] px-3 py-1.5 rounded-full shadow-sm">View Details</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-14">
               {/* Headings */}
@@ -261,19 +312,19 @@ const WexDesignSystem = () => {
                 <div className="mb-10 space-y-8">
                   <div className="group">
                     <span className="text-xs text-[#7A87B2] font-mono font-medium mb-2 block group-hover:text-[#1C6EFF] transition-colors">H1 / Hero</span>
-                    <h1 className="text-5xl md:text-6xl font-bold leading-tight text-[#172DA1] tracking-tight drop-shadow-sm">
+                    <h1 className="text-5xl md:text-6xl font-bold leading-tight text-[#172DA1] tracking-tight drop-shadow-sm font-display">
                       Simplifying the <br/>business of payment.
                     </h1>
                   </div>
                   <div className="group">
                     <span className="text-xs text-[#7A87B2] font-mono font-medium mb-2 block group-hover:text-[#1C6EFF] transition-colors">H2 / Section</span>
-                    <h2 className="text-3xl md:text-4xl font-semibold text-[#172DA1] tracking-tight">
+                    <h2 className="text-3xl md:text-4xl font-semibold text-[#172DA1] tracking-tight font-display">
                       Driven by insight. Powered by people.
                     </h2>
                   </div>
                   <div className="group">
                     <span className="text-xs text-[#7A87B2] font-mono font-medium mb-2 block group-hover:text-[#1C6EFF] transition-colors">H3 / Card Title</span>
-                    <h3 className="text-xl md:text-2xl font-bold text-[#172DA1]">
+                    <h3 className="text-xl md:text-2xl font-bold text-[#172DA1] font-display">
                       Corporate Payments
                     </h3>
                   </div>
@@ -711,27 +762,30 @@ const WexDesignSystem = () => {
               
               {/* Floating Row Concept */}
               <div className="relative group">
-                <div className="bg-[#F5F8FF] p-8 rounded-[2rem] pt-16 pb-32 border border-white shadow-sm">
-                  <h3 className="text-[#172DA1] font-bold text-lg mb-2 text-center">Payments Dashboard</h3>
-                  <div className="w-32 h-2 bg-[#E1E8FF] rounded-full mx-auto"></div>
-                </div>
-                
-                {/* Floating Element */}
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[110%] bg-white rounded-2xl p-4 shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-[#E1E8FF] flex items-center justify-between transition-transform group-hover:scale-105">
-                  <div className="flex-1 px-4 border-r border-[#F5F7FF]">
-                    <p className="text-[10px] font-bold text-[#172DA1] uppercase">Activity</p>
-                    <p className="text-sm text-[#5D688C]">2/3/25</p>
-                  </div>
-                  <div className="flex-[2] px-4 border-r border-[#F5F7FF]">
-                    <p className="text-[10px] font-bold text-[#172DA1] uppercase">Card Name</p>
-                    <p className="text-sm font-medium text-[#172DA1]">Rose Smith</p>
-                  </div>
-                  <div className="flex-1 px-4 text-right">
-                    <p className="text-[10px] font-bold text-[#172DA1] uppercase">Amount</p>
-                    <p className="text-sm font-medium text-[#172DA1]">$130.00</p>
-                  </div>
-                  <div className="ml-4 w-10 h-10 rounded-full bg-[#00C48C] flex items-center justify-center text-white shadow-lg shadow-green-200">
-                    <Check className="w-5 h-5" strokeWidth={3} />
+                <div className="bg-[#F5F8FF] p-8 rounded-[2rem] pt-10 pb-28 border border-white shadow-sm flex flex-col">
+                  <header className="shrink-0 text-center mb-6">
+                    <h3 className="text-[#172DA1] font-bold text-lg mb-2">Payments Dashboard</h3>
+                    <div className="w-32 h-2 bg-[#E1E8FF] rounded-full mx-auto" aria-hidden />
+                  </header>
+                  <div className="relative flex-1 min-h-[100px] flex items-end justify-center">
+                    {/* Floating Element */}
+                    <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[110%] bg-white rounded-2xl p-4 shadow-[0_8px_30px_rgba(0,0,0,0.08)] border border-[#E1E8FF] flex items-center justify-between transition-transform group-hover:scale-105">
+                      <div className="flex-1 px-4 border-r border-[#F5F7FF]">
+                        <p className="text-[10px] font-bold text-[#172DA1] uppercase">Activity</p>
+                        <p className="text-sm text-[#5D688C]">2/3/25</p>
+                      </div>
+                      <div className="flex-[2] px-4 border-r border-[#F5F7FF]">
+                        <p className="text-[10px] font-bold text-[#172DA1] uppercase">Card Name</p>
+                        <p className="text-sm font-medium text-[#172DA1]">Rose Smith</p>
+                      </div>
+                      <div className="flex-1 px-4 text-right">
+                        <p className="text-[10px] font-bold text-[#172DA1] uppercase">Amount</p>
+                        <p className="text-sm font-medium text-[#172DA1]">$130.00</p>
+                      </div>
+                      <div className="ml-4 w-10 h-10 rounded-full bg-[#00C48C] flex items-center justify-center text-white shadow-lg shadow-green-200">
+                        <Check className="w-5 h-5" strokeWidth={3} />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -7,13 +7,18 @@ import {
   Building, Shield, Wallet, FileText, Mail, Copy, 
   Check, RefreshCw, X, ChevronDown, Smartphone, Lock, 
   AlertCircle, Ban, Eye, EyeOff, Image, File, Calendar,
-  Heart, Users, Receipt, Timer, ShoppingCart, MapPin
+  Heart, Users, Receipt, Timer, ShoppingCart, MapPin, Send
 } from 'lucide-react';
 import wexLogo from '../../assets/wex_logo_white.svg';
+import wexLogoRed from '../../assets/wex_logo_red.svg';
+
+/** Theme for light (homepage overlay) vs dark (standalone explorations) */
+const TimelineThemeContext = React.createContext('dark');
 
 /**
  * ConceptTimeline - Interactive Multi-Workflow Timeline
  * All 10 reactive workflows from the requirements doc (RX-01 through RX-10)
+ * Props: theme ('dark'|'light'), initialWorkflow (id), onClose (fn), embedded (bool)
  */
 
 // =============================================================================
@@ -52,7 +57,7 @@ const WORKFLOWS = {
     id: 'claim_denied',
     label: 'Claim Denied',
     code: 'RX-01',
-    description: 'Appeal or resubmit a denied claim',
+    description: 'Get your denied claim paid',
     icon: FileText,
     color: '#F59E0B',
     initialMessage: "My claim was denied",
@@ -97,7 +102,7 @@ const WORKFLOWS = {
     id: 'missing_docs',
     label: 'Missing Receipt',
     code: 'RX-09',
-    description: 'Upload documentation for a transaction',
+    description: 'Send your receipt for a purchase',
     icon: Receipt,
     color: '#65A30D',
     initialMessage: "I need to upload a receipt",
@@ -110,6 +115,15 @@ const WORKFLOWS = {
     icon: Timer,
     color: '#E11D48',
     initialMessage: "My FSA is expiring",
+  },
+  approve_eob: {
+    id: 'approve_eob',
+    label: 'Approve document',
+    code: 'RX-11',
+    description: 'Say yes to the document we attached to your claim',
+    icon: CheckCircle2,
+    color: '#059669',
+    initialMessage: "Approve the document for my claim",
   },
 };
 
@@ -206,7 +220,7 @@ const FLOW_STATES = {
     },
     file_claim_prompt: {
       status: 'resolved', 
-      text: "I can help you file a claim for the eligible items in your Target purchase.\n\nYou'll need:\n• Receipt showing eligible items (first aid, OTC meds, etc.)\n• Date of purchase\n\nReady to upload your receipt?",
+      text: "I can help you get reimbursed for the covered items in your Target purchase (like first aid, pain relievers, sunscreen).\n\nYou'll need:\n• A receipt that shows those items\n• The date you bought them\n\nReady to upload your receipt?",
       actions: [
         { id: 'upload', label: 'Upload receipt', icon: Upload, primary: true, next: 'complete' },
         { id: 'later', label: 'I\'ll do this later', next: 'complete' },
@@ -214,9 +228,9 @@ const FLOW_STATES = {
     },
     eligibility_info: {
       status: 'resolved',
-      text: "At grocery stores, these items are typically FSA/HSA eligible:\n\n✅ First aid supplies (bandages, antiseptic)\n✅ OTC medications (pain relievers, allergy meds)\n✅ Sunscreen SPF 15+\n✅ Reading glasses\n✅ Contact lens solution\n✅ Thermometers\n\n❌ Not eligible: vitamins, cosmetics, general groceries",
+      text: "At grocery stores, these are usually covered:\n\n✅ First aid (bandages, antiseptic)\n✅ Pain relievers and allergy meds\n✅ Sunscreen SPF 15+\n✅ Reading glasses\n✅ Contact solution\n✅ Thermometers\n\n❌ Not covered: vitamins, cosmetics, regular groceries",
       actions: [
-        { id: 'file_claim', label: 'File a claim for eligible items', primary: true, next: 'file_claim_prompt' },
+        { id: 'file_claim', label: 'Get reimbursed for covered items', primary: true, next: 'file_claim_prompt' },
         { id: 'done', label: 'Got it', next: 'complete' },
       ],
     },
@@ -437,52 +451,52 @@ const FLOW_STATES = {
   claim_denied: {
     entry: {
       status: 'searching',
-      text: "I see claim #9471 ($340.00 - Dental Excellence) was denied.\n\nReason: \"Documentation insufficient\"\n\n📊 73% of similar denials are reversed when users upload an itemized statement instead of just a receipt.\n\nWant me to help you appeal?",
+      text: "Claim #9471 ($340 at Dental Excellence) was denied because we didn't have enough detail.\n\nMost people get paid when they send a detailed bill — one that lists each charge, not just the total.\n\nWant help sending the right document?",
       actions: [
-        { id: 'upload', label: 'Upload itemized statement', icon: Upload, primary: true, next: 'upload_prompt' },
-        { id: 'request', label: 'Request from provider', icon: Mail, next: 'email_template' },
-        { id: 'details', label: 'View denial details', next: 'denial_details' },
+        { id: 'upload', label: 'Upload detailed bill', icon: Upload, primary: true, next: 'upload_prompt' },
+        { id: 'request', label: 'Get it from my dentist', icon: Mail, next: 'email_template' },
+        { id: 'details', label: 'See why it was denied', next: 'denial_details' },
       ],
     },
     upload_prompt: {
       status: 'found',
-      text: "Great — upload the itemized statement and I'll attach it to claim #9471.\n\nMake sure it shows:\n• Provider name and address\n• Date of service\n• Itemized charges (not just a total)\n• Patient name",
+      text: "Upload the detailed bill and I'll attach it to claim #9471.\n\nIt should show:\n• Who you paid (dentist or doctor name and address)\n• Date of the visit\n• Each charge listed (not just a total)\n• Your name",
       showFileUpload: true,
       formActions: [
-        { id: 'help', label: 'What counts as itemized?', next: 'itemized_help' },
+        { id: 'help', label: "What's a detailed bill?", next: 'itemized_help' },
         { id: 'no_doc', label: "I don't have this", next: 'email_template' },
       ],
     },
     itemized_help: {
       status: 'found',
-      text: "An itemized statement includes:\n\n✅ Each procedure/service listed separately\n✅ Individual cost for each item\n✅ Procedure codes (CPT codes)\n✅ Provider NPI number\n\n❌ A credit card receipt is NOT enough\n❌ A total-only statement won't work\n\nMost dental offices can provide this — just ask for an \"itemized statement for insurance.\"",
+      text: "A detailed bill from your doctor or dentist shows each service and its cost. A simple receipt with just a total usually isn't enough.\n\nAsk the office for a \"detailed bill\" or say you need it \"for insurance.\" Most offices can give you one.",
       actions: [
-        { id: 'upload', label: 'Upload statement', icon: Upload, primary: true, next: 'processing' },
-        { id: 'request', label: 'Request from provider', next: 'email_template' },
+        { id: 'upload', label: 'Upload my bill', icon: Upload, primary: true, next: 'processing' },
+        { id: 'request', label: 'Get it from my dentist', next: 'email_template' },
       ],
     },
     email_template: {
       status: 'found',
-      text: "I can help you request the right document from Dental Excellence.\n\nHere's a draft email you can send:",
+      text: "I can help you ask Dental Excellence for the right document.\n\nHere's a short message you can send:",
       showEmailTemplate: true,
       actions: [
         { id: 'copy', label: 'Copy to clipboard', icon: Copy, primary: true, next: 'email_copied' },
         { id: 'send', label: 'Email this to me', icon: Mail, next: 'email_sent' },
-        { id: 'have_doc', label: 'I already have the doc', next: 'upload_prompt' },
+        { id: 'have_doc', label: "I already have it", next: 'upload_prompt' },
       ],
     },
     email_copied: {
       status: 'found',
-      text: "✅ Copied to clipboard!\n\nOnce you receive the itemized statement from your provider, come back here to upload it.\n\nI'll keep claim #9471 in \"Pending Appeal\" status.",
+      text: "✅ Copied!\n\nWhen you get the detailed bill from your dentist, come back here and upload it.\n\nClaim #9471 will stay in line until we get it.",
       actions: [
-        { id: 'upload', label: 'Upload document now', icon: Upload, primary: true, next: 'processing' },
+        { id: 'upload', label: 'Upload now', icon: Upload, primary: true, next: 'processing' },
         { id: 'remind', label: 'Remind me in 3 days', next: 'reminder_set' },
         { id: 'done', label: 'Done for now', next: 'complete' },
       ],
     },
     email_sent: {
       status: 'found',
-      text: "✅ Email sent to your inbox!\n\nCheck your email for the draft request. Forward it to your dental provider.\n\nOnce you have the statement, come back to upload it.",
+      text: "✅ Sent to your inbox!\n\nOpen the draft, send it to your dentist, and when you get the bill back, come here to upload it.",
       actions: [
         { id: 'remind', label: 'Remind me in 3 days', primary: true, next: 'reminder_set' },
         { id: 'done', label: 'Done for now', next: 'complete' },
@@ -498,24 +512,24 @@ const FLOW_STATES = {
     },
     denial_details: {
       status: 'found',
-      text: "**Claim #9471 — Denial Details**\n\n• Provider: Dental Excellence\n• Service date: December 15, 2025\n• Amount: $340.00\n• Submitted: December 28, 2025\n• Denied: January 5, 2026\n\n**Denial reason:** Documentation insufficient\n**Code:** DOC-001\n\nThe receipt provided didn't include itemized charges. An itemized statement from the provider is required.",
+      text: "**Claim #9471**\n\n• Where: Dental Excellence\n• Date of visit: December 15, 2025\n• Amount: $340.00\n• We got it: December 28, 2025\n• Denied: January 5, 2026\n\n**Why:** We need a bill that lists each charge, not just the total. The receipt you sent didn't have enough detail.",
       actions: [
-        { id: 'upload', label: 'Upload itemized statement', icon: Upload, primary: true, next: 'upload_prompt' },
-        { id: 'request', label: 'Request from provider', icon: Mail, next: 'email_template' },
+        { id: 'upload', label: 'Upload detailed bill', icon: Upload, primary: true, next: 'upload_prompt' },
+        { id: 'request', label: 'Get it from my dentist', icon: Mail, next: 'email_template' },
       ],
     },
     processing: {
       status: 'searching',
-      text: "Processing your document...",
+      text: "Sending your document...",
       autoAdvance: { delay: 2000, next: 'success' },
     },
     success: {
       status: 'resolved',
-      text: "✅ Document received! I've submitted it for reconsideration.\n\n**Claim #9471** — Status: Reconsideration in progress\nExpected decision: 3-5 business days\n\nI'll notify you when there's an update.",
+      text: "✅ Got it! I sent your document in for a second look.\n\n**Claim #9471** — We're reviewing it\nYou'll hear back in 3-5 business days.\n\nI'll let you know when there's an update.",
       success: true,
       actions: [
-        { id: 'notify', label: 'Notify me when resolved', primary: true, next: 'complete' },
-        { id: 'view', label: 'View all pending claims', next: 'complete' },
+        { id: 'notify', label: "Tell me when it's done", primary: true, next: 'complete' },
+        { id: 'view', label: 'See all my claims', next: 'complete' },
         { id: 'done', label: 'Done', next: 'complete' },
       ],
     },
@@ -1006,34 +1020,34 @@ const FLOW_STATES = {
   missing_docs: {
     entry: {
       status: 'searching',
-      text: "You have 1 transaction that needs documentation:\n\n📋 **Dental Excellence** — $340.00 — Dec 28\n**Status:** Needs receipt\n**Due:** January 28, 2026\n\nIf not submitted by the deadline, you may need to repay from your personal funds.",
+      text: "We need a receipt for this purchase:\n\n📋 **Dental Excellence** — $340 — Dec 28\n**Due:** January 28, 2026\n\nIf we don't get it by then, you may need to pay it back.",
       actions: [
         { id: 'upload', label: 'Upload receipt', icon: Upload, primary: true, next: 'upload_receipt' },
-        { id: 'request', label: 'Request from provider', icon: Mail, next: 'request_receipt' },
-        { id: 'not_eligible', label: "This wasn't eligible", next: 'not_eligible' },
+        { id: 'request', label: 'Get it from my dentist', icon: Mail, next: 'request_receipt' },
+        { id: 'not_eligible', label: "This wasn't a covered expense", next: 'not_eligible' },
         { id: 'more_time', label: 'I need more time', next: 'extension' },
       ],
     },
     upload_receipt: {
       status: 'found',
-      text: "Upload your receipt for **Dental Excellence — $340.00**\n\nThe receipt should show:\n• Provider name\n• Date of service\n• Amount paid\n• Description of service",
+      text: "Upload your receipt for **Dental Excellence — $340**\n\nIt should show:\n• Who you paid (dentist name)\n• Date of the visit\n• Amount paid\n• What it was for",
       showFileUpload: true,
       formActions: [
-        { id: 'what_counts', label: 'What counts as a valid receipt?', next: 'receipt_requirements' },
+        { id: 'what_counts', label: 'What receipt is OK?', next: 'receipt_requirements' },
         { id: 'no_receipt', label: "I don't have my receipt", next: 'request_receipt' },
       ],
     },
     receipt_requirements: {
       status: 'found',
-      text: "A valid receipt must include:\n\n✅ **Provider name and address**\n✅ **Date of service** (must be Dec 28 or close)\n✅ **Amount** (should match $340.00)\n✅ **Patient name** (you or a dependent)\n\n❌ **Not accepted:**\n• Credit card statements alone\n• Handwritten notes\n• Estimates or quotes",
+      text: "A good receipt has:\n\n✅ Who you paid (name and address)\n✅ Date (around Dec 28)\n✅ Amount ($340)\n✅ Your name (or your family member's)\n\n❌ Not enough by itself:\n• Credit card statement only\n• Handwritten note\n• Estimate or quote",
       actions: [
         { id: 'upload', label: 'Upload my receipt', primary: true, next: 'upload_receipt' },
-        { id: 'request', label: 'Request from provider', next: 'request_receipt' },
+        { id: 'request', label: 'Get it from my dentist', next: 'request_receipt' },
       ],
     },
     request_receipt: {
       status: 'found',
-      text: "I can help you request a receipt from Dental Excellence.\n\nHere's a draft message:",
+      text: "I can help you ask Dental Excellence for a receipt.\n\nHere's a short message you can send:",
       showEmailTemplate: true,
       actions: [
         { id: 'copy', label: 'Copy to clipboard', icon: Copy, primary: true, next: 'receipt_requested' },
@@ -1043,7 +1057,7 @@ const FLOW_STATES = {
     },
     receipt_requested: {
       status: 'found',
-      text: "✅ Got it! Once you receive the receipt from Dental Excellence, come back to upload it.\n\n**Reminder:** Documentation is due by January 28, 2026\n\nWould you like a reminder?",
+      text: "✅ Got it! When you get the receipt from Dental Excellence, come back and upload it.\n\n**Due by:** January 28, 2026\n\nWant a reminder?",
       actions: [
         { id: 'remind_3', label: 'Remind me in 3 days', primary: true, next: 'reminder_set' },
         { id: 'remind_week', label: 'Remind me in 1 week', next: 'reminder_set' },
@@ -1052,7 +1066,7 @@ const FLOW_STATES = {
     },
     reminder_set: {
       status: 'resolved',
-      text: "✅ Reminder set!\n\nI'll check in with you about the Dental Excellence receipt. You can always come back sooner if you get the document.",
+      text: "✅ Reminder set!\n\nI'll check in with you about the Dental Excellence receipt. Come back anytime if you get it sooner.",
       success: true,
       actions: [
         { id: 'done', label: 'Done', primary: true, next: 'complete' },
@@ -1060,33 +1074,33 @@ const FLOW_STATES = {
     },
     not_eligible: {
       status: 'found',
-      text: "If this expense wasn't eligible for your FSA/HSA, you'll need to repay the $340.00.\n\nOptions:\n• **Repay now** — We'll deduct from your next reimbursement or paycheck\n• **Set up payment plan** — Pay over 2-3 months\n\nIf you think it *was* eligible, upload documentation to prove it.",
+      text: "If this wasn't a covered expense, you'll need to pay back the $340.\n\nYou can:\n• **Pay now** — We take it from your next refund or paycheck\n• **Payment plan** — Spread it over 2-3 months\n\nIf it *was* covered, upload a receipt to show that.",
       actions: [
-        { id: 'repay', label: 'Repay now', primary: true, next: 'repay_flow' },
+        { id: 'repay', label: 'Pay now', primary: true, next: 'repay_flow' },
         { id: 'plan', label: 'Set up payment plan', next: 'payment_plan' },
-        { id: 'actually_eligible', label: 'Wait, it was eligible', next: 'upload_receipt' },
+        { id: 'actually_eligible', label: "Wait, it was covered", next: 'upload_receipt' },
       ],
     },
     repay_flow: {
       status: 'found',
-      text: "To repay the $340.00:\n\n**Option 1:** Deduct from next reimbursement\n**Option 2:** Payroll deduction (next paycheck)\n**Option 3:** Pay by card/bank\n\nWhich do you prefer?",
+      text: "How do you want to pay back the $340?\n\n**Option 1:** Take it from your next refund\n**Option 2:** Take it from your next paycheck\n**Option 3:** Pay by card or bank\n\nWhich do you want?",
       actions: [
-        { id: 'reimbursement', label: 'Deduct from reimbursement', primary: true, next: 'repay_success' },
-        { id: 'payroll', label: 'Payroll deduction', next: 'repay_success' },
+        { id: 'reimbursement', label: 'From my next refund', primary: true, next: 'repay_success' },
+        { id: 'payroll', label: 'From my next paycheck', next: 'repay_success' },
         { id: 'pay_now', label: 'Pay now', next: 'repay_success' },
       ],
     },
     payment_plan: {
       status: 'found',
-      text: "Payment plan for $340.00:\n\n**3-month plan:**\n• $113.33/month via payroll deduction\n• Starts next pay period\n• No interest or fees\n\nShould I set this up?",
+      text: "Pay the $340 over 3 months:\n\n• About $113 per month\n• Taken from your paycheck\n• No extra fees\n\nWant me to set that up?",
       actions: [
-        { id: 'setup', label: 'Set up payment plan', primary: true, next: 'repay_success' },
-        { id: 'pay_full', label: 'Pay in full instead', next: 'repay_flow' },
+        { id: 'setup', label: 'Yes, set it up', primary: true, next: 'repay_success' },
+        { id: 'pay_full', label: 'Pay it all now instead', next: 'repay_flow' },
       ],
     },
     repay_success: {
       status: 'resolved',
-      text: "✅ Repayment scheduled!\n\nThe $340.00 will be handled as you selected. You'll receive a confirmation email with the details.",
+      text: "✅ You're set!\n\nWe'll handle the $340 the way you chose. You'll get an email to confirm.",
       success: true,
       actions: [
         { id: 'done', label: 'Done', primary: true, next: 'complete' },
@@ -1094,15 +1108,15 @@ const FLOW_STATES = {
     },
     extension: {
       status: 'found',
-      text: "I can give you a 14-day extension for this receipt.\n\n**Current deadline:** January 28, 2026\n**New deadline:** February 11, 2026\n\n⚠️ This is the only extension available for this transaction.",
+      text: "I can give you 14 more days to send the receipt.\n\n**Current deadline:** January 28, 2026\n**New deadline:** February 11, 2026\n\nThis is the only extension for this one.",
       actions: [
-        { id: 'request', label: 'Request extension', primary: true, next: 'extension_success' },
-        { id: 'upload', label: 'I\'ll upload now instead', next: 'upload_receipt' },
+        { id: 'request', label: 'Give me the extension', primary: true, next: 'extension_success' },
+        { id: 'upload', label: "I'll upload now instead", next: 'upload_receipt' },
       ],
     },
     extension_success: {
       status: 'resolved',
-      text: "✅ Extension granted!\n\n**New deadline:** February 11, 2026\n\nI'll remind you a week before the new deadline.",
+      text: "✅ Done!\n\n**New deadline:** February 11, 2026\n\nI'll remind you a week before.",
       success: true,
       actions: [
         { id: 'done', label: 'Done', primary: true, next: 'complete' },
@@ -1110,10 +1124,10 @@ const FLOW_STATES = {
     },
     success: {
       status: 'resolved',
-      text: "✅ Receipt uploaded successfully!\n\n**Dental Excellence — $340.00**\nStatus: Verified\n\nThis transaction is now complete. No further action needed.",
+      text: "✅ Receipt received!\n\n**Dental Excellence — $340** — All set.\n\nNo more steps needed.",
       success: true,
       actions: [
-        { id: 'view_all', label: 'View all transactions', next: 'complete' },
+        { id: 'view_all', label: 'See all my items', next: 'complete' },
         { id: 'done', label: 'Done', primary: true, next: 'complete' },
       ],
     },
@@ -1241,7 +1255,7 @@ const FLOW_STATES = {
     },
     no_receipt_help: {
       status: 'found',
-      text: "No receipt? Here's how to get one:\n\n**From a doctor/hospital:**\nCall billing department or download from patient portal\n\n**From a pharmacy:**\nLog into CVS/Walgreens app, or ask at the counter\n\n**From insurance EOB:**\nYour health insurance Explanation of Benefits counts!\n\n💡 Credit card statements alone usually don't work.",
+      text: "No receipt? Here's how to get one:\n\n**From a doctor or dentist:**\nCall the billing office or get it from their patient website\n\n**From a pharmacy:**\nUse the store's app or ask at the counter\n\n**From your insurance:**\nThe paper or letter that says what your insurance paid (explanation of benefits) works too.\n\nCredit card statements by themselves usually aren't enough.",
       actions: [
         { id: 'got_it', label: 'I\'ll get my receipt', primary: true, next: 'spending_ideas' },
         { id: 'upload', label: 'I found my receipt', next: 'file_claim' },
@@ -1268,6 +1282,29 @@ const FLOW_STATES = {
     complete: {
       status: 'resolved',
       text: "Is there anything else I can help you with?",
+      success: true,
+      isComplete: true,
+      actions: [
+        { id: 'restart', label: 'Start a new request', icon: RefreshCw, next: 'restart' },
+      ],
+    },
+  },
+
+  // -------------------------------------------------------------------------
+  // RX-11: Approve EOB (agent attached document — user confirms)
+  // -------------------------------------------------------------------------
+  approve_eob: {
+    entry: {
+      status: 'found',
+      text: "I added the document from Dr. Miller's office to your claim. It's the summary that shows what your insurance paid (sometimes called an explanation of benefits).\n\n**Claim #9471** — Ready when you are.\n\nTap Approve and we'll send it in.",
+      actions: [
+        { id: 'approve', label: 'Approve', icon: CheckCircle2, primary: true, next: 'success' },
+        { id: 'review', label: 'Review first', next: 'entry' },
+      ],
+    },
+    success: {
+      status: 'resolved',
+      text: "You're all set. We'll update claim #9471 and let you know when it's done.",
       success: true,
       isComplete: true,
       actions: [
@@ -1511,6 +1548,8 @@ const FileUploadZone = ({ onUpload, disabled, accept = "image/*,.pdf" }) => {
   const [uploadedFile, setUploadedFile] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef(null);
+  const theme = React.useContext(TimelineThemeContext);
+  const light = theme === 'light';
 
   const handleDrag = useCallback((e) => {
     e.preventDefault();
@@ -1606,7 +1645,7 @@ const FileUploadZone = ({ onUpload, disabled, accept = "image/*,.pdf" }) => {
   if (isUploading) {
     return (
       <motion.div 
-        className="p-8 rounded-2xl bg-white/10 border border-white/20 flex flex-col items-center justify-center"
+        className={`p-8 rounded-2xl border flex flex-col items-center justify-center ${light ? 'bg-[#F5F7FF] border-[#E1E8FF]' : 'bg-white/10 border-white/20'}`}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
       >
@@ -1615,7 +1654,7 @@ const FileUploadZone = ({ onUpload, disabled, accept = "image/*,.pdf" }) => {
           animate={{ rotate: 360 }}
           transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
         />
-        <p className="text-sm text-white/70 mt-4">Uploading document...</p>
+        <p className={`text-sm mt-4 ${light ? 'text-[#5D688C]' : 'text-white/70'}`}>Uploading document...</p>
       </motion.div>
     );
   }
@@ -1626,7 +1665,9 @@ const FileUploadZone = ({ onUpload, disabled, accept = "image/*,.pdf" }) => {
         p-8 rounded-2xl border-2 border-dashed transition-all cursor-pointer
         ${isDragging 
           ? 'bg-[#1C6EFF]/20 border-[#1C6EFF]' 
-          : 'bg-white/5 border-white/20 hover:border-white/40 hover:bg-white/10'
+          : light 
+            ? 'bg-[#F5F7FF] border-[#E1E8FF] hover:border-[#172DA1]/40 hover:bg-[#EDF1FF]'
+            : 'bg-white/5 border-white/20 hover:border-white/40 hover:bg-white/10'
         }
       `}
       initial={{ opacity: 0, y: 10 }}
@@ -1646,13 +1687,13 @@ const FileUploadZone = ({ onUpload, disabled, accept = "image/*,.pdf" }) => {
       />
       
       <div className="flex flex-col items-center text-center">
-        <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center mb-4">
-          <Upload size={24} className="text-white/60" />
+        <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-4 ${light ? 'bg-white border border-[#E1E8FF]' : 'bg-white/10'}`}>
+          <Upload size={24} className={light ? 'text-[#7A87B2]' : 'text-white/60'} />
         </div>
-        <p className="text-sm font-medium text-white mb-1">
+        <p className={`text-sm font-medium mb-1 ${light ? 'text-[#172DA1]' : 'text-white'}`}>
           {isDragging ? 'Drop your file here' : 'Drop file here or click to browse'}
         </p>
-        <p className="text-xs text-white/50">
+        <p className={`text-xs ${light ? 'text-[#7A87B2]' : 'text-white/50'}`}>
           PDF, JPG, PNG up to 10MB
         </p>
       </div>
@@ -2130,6 +2171,8 @@ const CobraPlansSelector = ({ onSubmit, disabled }) => {
 // Text input form (for eligibility search, etc.)
 const TextInputForm = ({ onSubmit, disabled, placeholder = "Type here...", buttonLabel = "Search" }) => {
   const [value, setValue] = useState('');
+  const theme = React.useContext(TimelineThemeContext);
+  const light = theme === 'light';
 
   const handleSubmit = () => {
     if (value.trim()) {
@@ -2139,7 +2182,7 @@ const TextInputForm = ({ onSubmit, disabled, placeholder = "Type here...", butto
 
   return (
     <motion.div 
-      className="p-5 rounded-2xl bg-white/10 border border-white/20 space-y-4"
+      className={`p-5 rounded-2xl border space-y-4 ${light ? 'bg-[#F5F7FF] border-[#E1E8FF]' : 'bg-white/10 border-white/20'}`}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
     >
@@ -2151,8 +2194,9 @@ const TextInputForm = ({ onSubmit, disabled, placeholder = "Type here...", butto
           onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
           placeholder={placeholder}
           disabled={disabled}
-          className="flex-1 px-4 py-3 rounded-xl bg-white/10 border border-white/20 text-white 
-            placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-[#1C6EFF]"
+          className={`flex-1 px-4 py-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#1C6EFF] ${
+            light ? 'bg-white border-[#E1E8FF] text-[#172DA1] placeholder:text-[#9AA3C2]' : 'bg-white/10 border-white/20 text-white placeholder:text-white/30'
+          }`}
         />
         <button
           onClick={handleSubmit}
@@ -2308,11 +2352,10 @@ const EmailTemplate = () => {
         <span className="text-xs font-bold text-[#5D688C]">Draft Email</span>
       </div>
       <div className="p-4 font-mono text-xs text-[#5D688C] space-y-2">
-        <p><span className="text-[#9AA3C2]">Subject:</span> Request for Itemized Statement - Dec 15</p>
+        <p><span className="text-[#9AA3C2]">Subject:</span> Request for detailed bill - Dec 15 visit</p>
         <div className="h-px bg-[#E1E8FF]" />
         <p>Hi,</p>
-        <p>I'm requesting an itemized statement for my visit on December 15, 2025 for insurance reimbursement.</p>
-        <p>Please include procedure codes, individual charges, and provider NPI if possible.</p>
+        <p>I need a detailed bill for my visit on December 15, 2025 so I can get reimbursed. Please send one that lists each charge, not just the total.</p>
         <p className="pt-2">Patient: Sarah Jenkins<br/>DOB: [on file]</p>
         <p>Thank you!</p>
       </div>
@@ -2341,9 +2384,11 @@ const ActionChip = ({ children, primary, onClick, icon: Icon, disabled }) => (
   </motion.button>
 );
 
-// Workflow selector component
+// Workflow selector component (theme from context)
 const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const theme = React.useContext(TimelineThemeContext);
+  const light = theme === 'light';
   const selected = WORKFLOWS[selectedWorkflow];
   const SelectedIcon = selected?.icon || CreditCard;
 
@@ -2353,9 +2398,11 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
         onClick={() => !disabled && setIsOpen(!isOpen)}
         disabled={disabled}
         className={`
-          flex items-center gap-3 px-4 py-3 rounded-xl bg-white/10 border border-white/20 
-          text-white text-sm font-medium transition-all w-full
-          ${disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/20'}
+          flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all w-full
+          ${light
+            ? 'bg-[#F5F7FF] border border-[#E1E8FF] text-[#172DA1] hover:bg-[#EDF1FF]'
+            : 'bg-white/10 border border-white/20 text-white hover:bg-white/20'}
+          ${disabled ? 'opacity-50 cursor-not-allowed' : ''}
         `}
       >
         <div 
@@ -2366,7 +2413,7 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
         </div>
         <div className="flex-1 text-left">
           <p className="font-bold">{selected?.label}</p>
-          <p className="text-[10px] opacity-70">{selected?.code}</p>
+          <p className={`text-[10px] ${light ? 'text-[#7A87B2]' : 'opacity-70'}`}>{selected?.code}</p>
         </div>
         <ChevronDown size={16} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
@@ -2377,7 +2424,9 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="absolute top-full left-0 right-0 mt-2 bg-[#1a1a2e] border border-white/20 rounded-xl overflow-hidden z-50 shadow-2xl"
+            className={`absolute top-full left-0 right-0 mt-2 rounded-xl overflow-hidden z-50 shadow-2xl ${
+              light ? 'bg-white border border-[#E1E8FF] shadow-xl' : 'bg-[#1a1a2e] border border-white/20'
+            }`}
           >
             {Object.values(WORKFLOWS).map((workflow) => {
               const Icon = workflow.icon;
@@ -2388,7 +2437,9 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
                   onClick={() => { onSelect(workflow.id); setIsOpen(false); }}
                   className={`
                     w-full flex items-center gap-3 px-4 py-3 text-left transition-all
-                    ${isSelected ? 'bg-white/10' : 'hover:bg-white/5'}
+                    ${light
+                      ? (isSelected ? 'bg-[#EDF1FF]' : 'hover:bg-[#F5F7FF]')
+                      : (isSelected ? 'bg-white/10' : 'hover:bg-white/5')}
                   `}
                 >
                   <div 
@@ -2398,10 +2449,10 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
                     <Icon size={16} style={{ color: workflow.color }} />
                   </div>
                   <div className="flex-1">
-                    <p className="text-sm font-bold text-white">{workflow.label}</p>
-                    <p className="text-[10px] text-white/60">{workflow.description}</p>
+                    <p className={`text-sm font-bold ${light ? 'text-[#172DA1]' : 'text-white'}`}>{workflow.label}</p>
+                    <p className={`text-[10px] ${light ? 'text-[#7A87B2]' : 'text-white/60'}`}>{workflow.description}</p>
                   </div>
-                  <span className="text-[10px] font-mono text-white/40">{workflow.code}</span>
+                  <span className={`text-[10px] font-mono ${light ? 'text-[#9AA3C2]' : 'text-white/40'}`}>{workflow.code}</span>
                 </button>
               );
             })}
@@ -2416,12 +2467,14 @@ const WorkflowSelector = ({ selectedWorkflow, onSelect, disabled }) => {
 // MAIN COMPONENT
 // =============================================================================
 
-const ConceptTimeline = ({ onViewChange }) => {
-  const [selectedWorkflow, setSelectedWorkflow] = useState('card_declined');
+const ConceptTimeline = ({ onViewChange, theme = 'dark', initialWorkflow = null, onClose = null, embedded = false }) => {
+  const [selectedWorkflow, setSelectedWorkflow] = useState(initialWorkflow || 'card_declined');
   const [conversationHistory, setConversationHistory] = useState([]);
   const [currentState, setCurrentState] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [freeformInput, setFreeformInput] = useState('');
   const scrollRef = useRef(null);
+  const light = theme === 'light';
 
   // Get current workflow states
   const flowStates = FLOW_STATES[selectedWorkflow];
@@ -2510,22 +2563,22 @@ const ConceptTimeline = ({ onViewChange }) => {
       handleAction({ next: 'bank_connected', label: 'Connect bank' }, formData);
     } else if (formType === 'file_upload') {
       // Check workflow type to determine the right success state
-      if (currentWorkflow === 'claim_denied') {
+      if (selectedWorkflow === 'claim_denied') {
         handleAction({ next: 'success', label: 'Upload document' }, formData);
-      } else if (currentWorkflow === 'dependent_verify') {
+      } else if (selectedWorkflow === 'dependent_verify') {
         handleAction({ next: 'success', label: 'Upload document' }, formData);
-      } else if (currentWorkflow === 'missing_docs') {
+      } else if (selectedWorkflow === 'missing_docs') {
         handleAction({ next: 'success', label: 'Upload receipt' }, formData);
-      } else if (currentWorkflow === 'fsa_deadline') {
+      } else if (selectedWorkflow === 'fsa_deadline') {
         handleAction({ next: 'store_opened', label: 'File claim' }, formData);
       } else {
         handleAction({ next: 'processing', label: 'Upload document' }, formData);
       }
     } else if (formType === 'date_picker') {
       // Determine next step based on current workflow
-      if (currentWorkflow === 'cobra_enroll') {
+      if (selectedWorkflow === 'cobra_enroll') {
         handleAction({ next: 'coverage_selection', label: 'Set date' }, formData);
-      } else if (currentWorkflow === 'life_event') {
+      } else if (selectedWorkflow === 'life_event') {
         handleAction({ next: 'baby_changes', label: 'Set date' }, formData);
       } else {
         handleAction({ next: 'success_life_event', label: 'Set date' }, formData);
@@ -2542,10 +2595,10 @@ const ConceptTimeline = ({ onViewChange }) => {
     }
   };
 
-  // Initialize workflow on mount
+  // Initialize workflow on mount (or when initialWorkflow changes when embedded)
   useEffect(() => {
-    startWorkflow('card_declined');
-  }, []);
+    startWorkflow(initialWorkflow || 'card_declined');
+  }, [initialWorkflow]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -2559,34 +2612,61 @@ const ConceptTimeline = ({ onViewChange }) => {
     startWorkflow(workflowId);
   };
 
+  // Open-ended chat at bottom (when embedded)
+  const handleFreeformSubmit = useCallback(() => {
+    const trimmed = freeformInput.trim();
+    if (!trimmed) return;
+    setFreeformInput('');
+    setConversationHistory(prev => [
+      ...prev,
+      { type: 'user', text: trimmed },
+      {
+        type: 'assistant',
+        stateKey: 'freeform',
+        state: {
+          status: 'resolved',
+          text: "Got it. You can continue with the steps above or ask something else.",
+          isComplete: false,
+        },
+      },
+    ]);
+  }, [freeformInput]);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0F1629] via-[#172DA1] to-[#1C3F80] text-white selection:bg-[#1C6EFF]/30">
+    <TimelineThemeContext.Provider value={theme}>
+    <div className={`min-h-screen ${light ? 'bg-gradient-to-b from-[#FDFDFF] to-[#F0F4FF] text-[#172DA1] selection:bg-[#EDF1FF]' : 'bg-gradient-to-br from-[#0F1629] via-[#172DA1] to-[#1C3F80] text-white selection:bg-[#1C6EFF]/30'}`}>
       {/* Dot grid background */}
       <div 
         className="fixed inset-0 pointer-events-none opacity-20"
         style={{
-          backgroundImage: `radial-gradient(circle at 1px 1px, rgba(255,255,255,0.15) 1px, transparent 0)`,
+          backgroundImage: light ? 'radial-gradient(circle at 1px 1px, rgba(23,45,161,0.08) 1px, transparent 0)' : 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.15) 1px, transparent 0)',
           backgroundSize: '32px 32px'
         }}
       />
 
-      {/* Header */}
-      <header className="relative z-10 px-6 py-4 border-b border-white/10">
+      {/* Header: minimal close bar when embedded, full header otherwise */}
+      <header className={`relative z-10 px-6 py-4 border-b ${light ? 'border-[#E1E8FF]' : 'border-white/10'}`}>
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <img src={wexLogo} alt="WEX" className="h-6 opacity-90" />
-            <div className="h-6 w-px bg-white/20" />
-            <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-[#1C6EFF]" />
-              <span className="text-sm font-bold">The Timeline</span>
-            </div>
+            <img src={light ? wexLogoRed : wexLogo} alt="WEX" className="h-6 opacity-90" />
+            {!embedded && (
+              <>
+                <div className={`h-6 w-px ${light ? 'bg-[#E1E8FF]' : 'bg-white/20'}`} />
+                <div className="flex items-center gap-2">
+                  <Sparkles size={16} className="text-[#1C6EFF]" />
+                  <span className="text-sm font-bold">{light ? 'Timeline' : 'The Timeline'}</span>
+                </div>
+              </>
+            )}
           </div>
           <button
-            onClick={() => onViewChange('explorations')}
-            className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-sm font-medium hover:bg-white/20 transition-all"
+            onClick={onClose || (() => onViewChange?.('explorations'))}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+              light ? 'bg-[#EDF1FF] border border-[#E1E8FF] text-[#172DA1] hover:bg-[#E1E8FF]' : 'bg-white/10 border border-white/20 text-white hover:bg-white/20'
+            }`}
           >
             <ArrowLeft size={14} />
-            Back
+            {embedded ? 'Close' : 'Back'}
           </button>
         </div>
       </header>
@@ -2596,7 +2676,7 @@ const ConceptTimeline = ({ onViewChange }) => {
         <div className="max-w-3xl mx-auto">
           {/* Workflow selector */}
           <div className="mb-6">
-            <p className="text-xs text-white/50 uppercase tracking-wider mb-2">Select a workflow to explore</p>
+            <p className={`text-xs uppercase tracking-wider mb-2 ${light ? 'text-[#7A87B2]' : 'text-white/50'}`}>Select a workflow to explore</p>
             <WorkflowSelector 
               selectedWorkflow={selectedWorkflow}
               onSelect={handleWorkflowChange}
@@ -2605,7 +2685,7 @@ const ConceptTimeline = ({ onViewChange }) => {
           </div>
 
           {/* Chat container */}
-          <div className="bg-white/5 backdrop-blur-xl rounded-3xl border border-white/10 overflow-hidden">
+          <div className={`backdrop-blur-xl rounded-3xl overflow-hidden ${light ? 'bg-white border border-[#E1E8FF]' : 'bg-white/5 border border-white/10'}`}>
             {/* Scrollable content */}
             <div 
               ref={scrollRef}
@@ -2626,9 +2706,9 @@ const ConceptTimeline = ({ onViewChange }) => {
                         isLast={isLast}
                         delay={0}
                       >
-                        <div className="p-4 rounded-2xl bg-white/10 border border-white/10">
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-2">You</p>
-                          <p className="text-white/90">{item.text}</p>
+                        <div className={`p-4 rounded-2xl border ${light ? 'bg-[#EDF1FF] border-[#E1E8FF]' : 'bg-white/10 border-white/10'}`}>
+                          <p className={`text-[10px] font-bold uppercase tracking-widest mb-2 ${light ? 'text-[#7A87B2]' : 'text-white/40'}`}>You</p>
+                          <p className={light ? 'text-[#172DA1]' : 'text-white/90'}>{item.text}</p>
                         </div>
                       </TimelineNode>
                     );
@@ -2653,7 +2733,7 @@ const ConceptTimeline = ({ onViewChange }) => {
                         
                         {/* Text content */}
                         {(state.text || state.followUp) && (
-                          <p className="text-white/80 leading-relaxed whitespace-pre-wrap">
+                          <p className={`leading-relaxed whitespace-pre-wrap ${light ? 'text-[#5D688C]' : 'text-white/80'}`}>
                             {state.text}
                             {state.followUp && (
                               <>
@@ -2731,26 +2811,26 @@ const ConceptTimeline = ({ onViewChange }) => {
 
                         {isCurrentAssistant && state.showEmailTemplate && (
                           <motion.div 
-                            className="p-5 rounded-2xl bg-white/10 border border-white/20 space-y-3"
+                            className={`p-5 rounded-2xl border space-y-3 ${light ? 'bg-[#F5F7FF] border-[#E1E8FF]' : 'bg-white/10 border-white/20'}`}
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                           >
                             <div className="flex items-center gap-2 mb-2">
                               <Mail size={16} className="text-[#1C6EFF]" />
-                              <span className="text-sm font-bold text-white">Email Template</span>
+                              <span className={`text-sm font-bold ${light ? 'text-[#172DA1]' : 'text-white'}`}>Email Template</span>
                             </div>
-                            <div className="p-4 rounded-xl bg-slate-900/50 border border-white/10 text-sm text-white/80 font-mono whitespace-pre-line">
-                              <p className="font-bold text-white">Subject: Request for Itemized Receipt</p>
+                            <div className={`p-4 rounded-xl border text-sm font-mono whitespace-pre-line ${light ? 'bg-white border-[#E1E8FF] text-[#5D688C]' : 'bg-slate-900/50 border-white/10 text-white/80'}`}>
+                              <p className={`font-bold ${light ? 'text-[#172DA1]' : 'text-white'}`}>Subject: I need a receipt for my Dec 28 visit</p>
                               <br />
                               <p>Hi,</p>
                               <br />
-                              <p>I'm requesting an itemized receipt for my visit on December 28, 2025 for insurance reimbursement purposes.</p>
+                              <p>I need a receipt for my visit on December 28, 2025 so I can get reimbursed.</p>
                               <br />
                               <p>Please include:</p>
-                              <p>• Provider name and address</p>
-                              <p>• Date of service</p>
-                              <p>• Description of services</p>
-                              <p>• Amount paid</p>
+                              <p>• Your name and address</p>
+                              <p>• Date of the visit</p>
+                              <p>• What the visit was for</p>
+                              <p>• Amount I paid</p>
                               <br />
                               <p>Patient: Sarah Jenkins</p>
                               <br />
@@ -2769,7 +2849,7 @@ const ConceptTimeline = ({ onViewChange }) => {
                             <div className="w-8 h-8 rounded-full bg-[#059669] flex items-center justify-center">
                               <CheckCircle2 size={16} className="text-white" />
                             </div>
-                            <p className="text-sm font-medium text-[#A7F3D0]">
+                            <p className={`text-sm font-medium ${light ? 'text-[#059669]' : 'text-[#A7F3D0]'}`}>
                               Task completed successfully
                             </p>
                           </motion.div>
@@ -2826,7 +2906,7 @@ const ConceptTimeline = ({ onViewChange }) => {
                 {/* Processing indicator */}
                 {isProcessing && (
                   <motion.div 
-                    className="flex items-center gap-3 p-4 text-white/60"
+                    className={`flex items-center gap-3 p-4 ${light ? 'text-[#7A87B2]' : 'text-white/60'}`}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                   >
@@ -2842,28 +2922,64 @@ const ConceptTimeline = ({ onViewChange }) => {
             </div>
           </div>
 
-          {/* Pattern notes */}
-          <motion.div 
-            className="mt-6 grid grid-cols-4 gap-3"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.5 }}
-          >
-            {[
-              { label: 'Status Pills', desc: 'State indicators' },
-              { label: 'Timeline Spine', desc: 'Visual flow' },
-              { label: 'Branching', desc: 'User choices' },
-              { label: 'Multi-workflow', desc: '4 scenarios' },
-            ].map((pattern, i) => (
-              <div key={i} className="p-3 rounded-xl bg-white/5 border border-white/10 text-center">
-                <p className="text-xs font-bold text-white/80 mb-1">{pattern.label}</p>
-                <p className="text-[10px] text-white/40">{pattern.desc}</p>
+          {/* Sticky bottom chat input when embedded */}
+          {embedded && (
+            <div className={`sticky bottom-0 left-0 right-0 p-4 border-t ${light ? 'bg-[#FDFDFF] border-[#E1E8FF]' : 'bg-[#0F1629]/95 border-white/10 backdrop-blur'}`}>
+              <div className="max-w-4xl mx-auto flex gap-2">
+                <input
+                  type="text"
+                  value={freeformInput}
+                  onChange={(e) => setFreeformInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && (e.preventDefault(), handleFreeformSubmit())}
+                  placeholder="Ask or type a message…"
+                  className={`flex-1 px-4 py-3 rounded-xl text-sm outline-none ${
+                    light
+                      ? 'bg-[#EDF1FF] border border-[#E1E8FF] text-[#172DA1] placeholder:text-[#7A87B2]'
+                      : 'bg-white/10 border border-white/20 text-white placeholder:text-white/50'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={handleFreeformSubmit}
+                  disabled={!freeformInput.trim()}
+                  className={`p-3 rounded-xl transition-all ${
+                    freeformInput.trim()
+                      ? 'bg-[#1C6EFF] text-white hover:bg-[#1557D6]'
+                      : light ? 'bg-[#E1E8FF] text-[#7A87B2] cursor-not-allowed' : 'bg-white/10 text-white/40 cursor-not-allowed'
+                  }`}
+                  aria-label="Send"
+                >
+                  <Send size={18} />
+                </button>
               </div>
-            ))}
-          </motion.div>
+            </div>
+          )}
+
+          {/* Pattern notes (hidden when embedded) */}
+          {!embedded && (
+            <motion.div 
+              className="mt-6 grid grid-cols-4 gap-3"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.5 }}
+            >
+              {[
+                { label: 'Status Pills', desc: 'State indicators' },
+                { label: 'Timeline Spine', desc: 'Visual flow' },
+                { label: 'Branching', desc: 'User choices' },
+                { label: 'Multi-workflow', desc: '4 scenarios' },
+              ].map((pattern, i) => (
+                <div key={i} className={`p-3 rounded-xl text-center ${light ? 'bg-[#F5F7FF] border border-[#E1E8FF]' : 'bg-white/5 border border-white/10'}`}>
+                  <p className={`text-xs font-bold mb-1 ${light ? 'text-[#172DA1]' : 'text-white/80'}`}>{pattern.label}</p>
+                  <p className={`text-[10px] ${light ? 'text-[#7A87B2]' : 'text-white/40'}`}>{pattern.desc}</p>
+                </div>
+              ))}
+            </motion.div>
+          )}
         </div>
       </main>
     </div>
+    </TimelineThemeContext.Provider>
   );
 };
 

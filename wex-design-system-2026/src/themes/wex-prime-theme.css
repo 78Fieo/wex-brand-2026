@@ -28,6 +28,8 @@
 
   /* Text Colors - WEX Blues */
   --text-color: #172DA1;
+  --font-ui: 'Inter', system-ui, sans-serif;
+  --font-marketing: 'Poppins', system-ui, sans-serif;
   --text-color-secondary: #5D688C;
   --text-muted-color: #7A87B2;
   --text-color-disabled: #B1C0EE;
@@ -64,7 +66,7 @@
 
 /* PrimeReact Component Overrides */
 .p-component {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: var(--text-color);
 }
 

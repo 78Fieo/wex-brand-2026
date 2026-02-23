@@ -13,7 +13,7 @@ The **WEX Brand 2026** design system represents a **glass/gradient-forward** aes
 - **Frosted glass surfaces** with subtle transparency and backdrop blur
 - **Blue-tinted shadows** creating depth without heaviness  
 - **Rounded, approachable shapes** (0.75rem–1.5rem radius)
-- **Inter typography** for a clean, modern interface feel
+- **Inter for UI** paired with **Poppins for marketing headlines and subheads**
 
 ### Palette Intent
 
@@ -122,7 +122,8 @@ Surfaces follow a **gradient-first** approach:
 
 | Do | Don't |
 |----|-------|
-| Use Inter for all UI text | Mix font families |
+| Use Inter for all UI text | Mix font families within UI screens |
+| Use Poppins for marketing headlines and subheads | Use Poppins for UI controls |
 | Use tight letter-spacing for headlines | Use loose letter-spacing for headlines |
 | Use bold (700) for interactive text | Use light weights |
 | Use uppercase + extra tracking for labels | Use sentence case for small labels |
