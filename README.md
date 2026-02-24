@@ -30,6 +30,14 @@ VITE_LLM_PROVIDER=wex
 VITE_WEX_AI_GATEWAY_KEY=your_openrouter_api_key
 VITE_WEX_AI_GATEWAY_URL=https://openrouter.ai/api/v1/chat/completions
 VITE_WEX_AI_MODEL=minimax/minimax-m2.5
+# Optional: separate model for tool-calling loop (recommended faster model)
+VITE_WEX_AI_TOOL_MODEL=minimax/minimax-m1
+# Optional: use deterministic local fast-path for common read-only intents
+VITE_AGENT_FAST_LOCAL_READS=true
+# Optional OpenRouter provider routing (example: force Groq)
+VITE_OPENROUTER_PROVIDER=groq
+# Optional: disable provider fallback
+VITE_OPENROUTER_ALLOW_FALLBACKS=false
 ```
 
 Omit `VITE_WEX_AI_MODEL` to use the default, or set it to any OpenRouter model slug (e.g. `openai/gpt-4o`).
@@ -79,6 +87,4 @@ If the preview isn't loading:
 - `npm run build` - Build for production
 - `npm run preview` - Preview production build
 - `npm run tokens:extract` - Extract design tokens
-
-
 

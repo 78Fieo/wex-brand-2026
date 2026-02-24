@@ -20,11 +20,29 @@ import {
   getStoreSummary,
 } from "./entity-store.js";
 
-const MAX_ITERATIONS = 10;
+const MAX_ITERATIONS = 4;
 const API_KEY = () =>
   import.meta.env.VITE_GEMINI_API_KEY ||
   import.meta.env.VITE_WEX_AI_GATEWAY_KEY ||
   "";
+const ENABLE_FAST_LOCAL_READS = () =>
+  !["0", "false", "no"].includes(
+    String(import.meta.env.VITE_AGENT_FAST_LOCAL_READS ?? "true").toLowerCase().trim()
+  );
+
+const FAST_LOCAL_INTENTS = new Set([
+  "balance_check",
+  "transactions",
+  "claim_status",
+]);
+
+const UI_POLICY = {
+  add_bank: { card: "required", actions: "deterministic" },
+  claim_denied: { card: "required", actions: "deterministic" },
+  claim_status: { card: "required", actions: "deterministic" },
+  balance_check: { card: "required", actions: "deterministic" },
+  transactions: { card: "required", actions: "deterministic" },
+};
 
 // ---------------------------------------------------------------------------
 // Agent instance factory
@@ -62,7 +80,13 @@ export function createAgent(existingSession) {
     abortController = new AbortController();
 
     try {
-      if (API_KEY()) {
+      const intent = detectIntent(userMessage || "");
+      const shouldFastLocal =
+        ENABLE_FAST_LOCAL_READS() &&
+        FAST_LOCAL_INTENTS.has(intent) &&
+        shouldUseFastLocalPath(userMessage);
+
+      if (API_KEY() && !shouldFastLocal) {
         await runLLMLoop(abortController.signal);
       } else {
         await runLocalFallback(userMessage);
@@ -97,6 +121,12 @@ export function createAgent(existingSession) {
 
   async function runLLMLoop(signal) {
     const systemPrompt = buildSystemPrompt({ session });
+    const toolCallCounts = new Map();
+    let lastToolSignature = null;
+    let repeatedConsecutiveCalls = 0;
+    let lastToolResultPreview = null;
+    const recentToolResults = new Map();
+    const latestIntent = detectIntent(getLatestUserMessage(session));
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       bus.emit("thinking", {});
@@ -106,14 +136,49 @@ export function createAgent(existingSession) {
         ...getMessagesForLLM(session),
       ];
 
-      const { message, toolCalls, content, finishReason } =
+      const streamId = `asst_stream_${Date.now()}_${i}`;
+      let streamedAnyText = false;
+      const emittedProvisionalSignatures = new Set();
+      const { toolCalls, content, finishReason } =
         await callGatewayWithTools({
           messages: llmMessages,
           tools: TOOL_DEFINITIONS,
+          onDelta: ({ content: partialContent }) => {
+            streamedAnyText = true;
+            bus.emit("text", {
+              content: partialContent,
+              streamId,
+              done: false,
+            });
+          },
+          onToolCallsDelta: ({ toolCalls: partialToolCalls }) => {
+            if (!Array.isArray(partialToolCalls)) return;
+            partialToolCalls.forEach((ptc, idx) => {
+              const fnName = ptc?.function?.name;
+              if (!fnName) return;
+              let args = {};
+              try {
+                args = JSON.parse(ptc?.function?.arguments || "{}");
+              } catch {
+                args = {};
+              }
+              const sig = `${fnName}:${stableStringify(args)}`;
+              if (emittedProvisionalSignatures.has(sig)) return;
+              emittedProvisionalSignatures.add(sig);
+              bus.emit("tool_call", {
+                name: fnName,
+                args,
+                id: ptc?.id || `${streamId}_tc_${idx}`,
+              });
+            });
+          },
           signal,
         });
 
       if (toolCalls && toolCalls.length > 0) {
+        if (streamedAnyText && content) {
+          bus.emit("text", { content, streamId, done: true });
+        }
         addMessage(session, {
           role: "assistant",
           content: content || null,
@@ -129,16 +194,56 @@ export function createAgent(existingSession) {
             fnArgs = {};
           }
 
-          bus.emit("tool_call", { name: fnName, args: fnArgs, id: tc.id });
+          const signature = `${fnName}:${stableStringify(fnArgs)}`;
+          const seenCount = (toolCallCounts.get(signature) || 0) + 1;
+          toolCallCounts.set(signature, seenCount);
+          repeatedConsecutiveCalls =
+            signature === lastToolSignature ? repeatedConsecutiveCalls + 1 : 1;
+          lastToolSignature = signature;
+
+          if (seenCount >= 4 || repeatedConsecutiveCalls >= 3) {
+            const loopMsg = lastToolResultPreview
+              ? `I’m stopping an internal loop. Latest ${fnName} result: ${lastToolResultPreview}`
+              : `I’m stopping an internal loop on ${fnName}.`;
+
+            bus.emit("complete", {
+              message: `${loopMsg}\n\nI can keep going if you choose a next action below.`,
+              actions: [
+                { id: "show_options", label: "Show next options" },
+                { id: "try_once", label: "Try one more time" },
+              ],
+              ui_card: null,
+              streamId,
+            });
+            completeSession(session);
+            return;
+          }
+
+          const finalSig = `${fnName}:${stableStringify(fnArgs)}`;
+          if (!emittedProvisionalSignatures.has(finalSig)) {
+            bus.emit("tool_call", { name: fnName, args: fnArgs, id: tc.id });
+          }
           addToolCall(session, { name: fnName, args: fnArgs, id: tc.id });
 
           const result = executeTool(fnName, fnArgs);
+          recentToolResults.set(fnName, result);
 
           if (result?.__complete) {
-            bus.emit("complete", {
+            const completionPayload = applyUiPolicy({
+              intent: latestIntent,
               message: result.message,
               actions: result.actions || [],
-              ui_card: result.ui_card || null,
+              currentCard: result.ui_card || null,
+              recentToolResults,
+              session,
+            });
+
+            // Emit tool_result so the sidebar clears the spinner before completing
+            bus.emit("tool_result", { name: fnName, result, id: tc.id });
+
+            bus.emit("complete", {
+              ...completionPayload,
+              streamId,
             });
 
             addMessage(session, {
@@ -151,6 +256,7 @@ export function createAgent(existingSession) {
           }
 
           bus.emit("tool_result", { name: fnName, result, id: tc.id });
+          lastToolResultPreview = summarizeToolResult(result);
 
           addMessage(session, {
             role: "tool",
@@ -167,22 +273,42 @@ export function createAgent(existingSession) {
         // instead of invoking the complete tool. Detect and handle that gracefully.
         const completeFallback = tryParseCompletePayload(content);
         if (completeFallback) {
-          addMessage(session, { role: "assistant", content });
-          bus.emit("complete", {
+          const completionPayload = applyUiPolicy({
+            intent: latestIntent,
             message: completeFallback.message,
             actions: completeFallback.actions || [],
-            ui_card: completeFallback.ui_card || null,
+            currentCard: completeFallback.ui_card || null,
+            recentToolResults,
+            session,
+          });
+          addMessage(session, { role: "assistant", content });
+          bus.emit("complete", {
+            ...completionPayload,
+            streamId,
           });
           completeSession(session);
           return;
         }
 
-        bus.emit("text", { content });
+        if (!streamedAnyText) {
+          bus.emit("text", { content, streamId, done: false });
+        }
         addMessage(session, { role: "assistant", content });
       }
 
       if (finishReason === "stop") {
-        bus.emit("complete", { message: content, actions: [], ui_card: null });
+        const completionPayload = applyUiPolicy({
+          intent: latestIntent,
+          message: content || "",
+          actions: [],
+          currentCard: null,
+          recentToolResults,
+          session,
+        });
+        bus.emit("complete", {
+          ...completionPayload,
+          streamId,
+        });
         completeSession(session);
         return;
       }
@@ -196,11 +322,12 @@ export function createAgent(existingSession) {
   // ------- Local fallback (no API key) -------
 
   async function runLocalFallback(userMessage) {
-    await delay(400);
+    await delay(80);
     bus.emit("thinking", {});
 
     const intent = detectIntent(userMessage);
-    await delay(300);
+    const localRecentToolResults = new Map();
+    await delay(60);
 
     switch (intent) {
       case "claim_denied":
@@ -209,6 +336,7 @@ export function createAgent(existingSession) {
         await delay(200);
         const allClaims = claims.list();
         bus.emit("tool_result", { name: "list_claims", result: allClaims });
+        localRecentToolResults.set("list_claims", allClaims);
         addToolCall(session, { name: "list_claims", args: {} });
 
         const denied = allClaims.filter((c) => c.status === "denied");
@@ -221,7 +349,21 @@ export function createAgent(existingSession) {
           balance: a.balance,
         }));
         bus.emit("tool_result", { name: "get_account_balances", result: balances });
+        localRecentToolResults.set("get_account_balances", balances);
         addToolCall(session, { name: "get_account_balances", args: {} });
+
+        if (intent === "claim_denied" && denied.length === 0) {
+          const latestPending = pending[0];
+          const msg = latestPending
+            ? `I’m not seeing any denied claims right now. Your latest claim is #${latestPending.id} for $${latestPending.amount.toFixed(2)} (${latestPending.provider}) and it is ${latestPending.status.replace("_", " ")}.`
+            : "I’m not seeing any denied claims right now.";
+          emitComplete(msg, [
+            { id: "view_all", label: "View all claims" },
+            { id: "check_pending", label: "Check pending claims" },
+            { id: "done", label: "I'm all set" },
+          ]);
+          return;
+        }
 
         const claim = denied[0] || pending[0] || allClaims[0];
         if (!claim) {
@@ -259,12 +401,14 @@ export function createAgent(existingSession) {
         await delay(250);
         const declined = transactions.list({ status: "declined" });
         bus.emit("tool_result", { name: "list_transactions", result: declined });
+        localRecentToolResults.set("list_transactions", declined);
         addToolCall(session, { name: "list_transactions", args: { status: "declined" } });
 
         bus.emit("tool_call", { name: "get_account_balances", args: {} });
         await delay(150);
         const accts = accounts.list();
         bus.emit("tool_result", { name: "get_account_balances", result: accts });
+        localRecentToolResults.set("get_account_balances", accts);
         addToolCall(session, { name: "get_account_balances", args: {} });
 
         if (declined.length === 0) {
@@ -312,6 +456,7 @@ export function createAgent(existingSession) {
         await delay(250);
         const accts = accounts.list();
         bus.emit("tool_result", { name: "get_account_balances", result: accts });
+        localRecentToolResults.set("get_account_balances", accts);
         addToolCall(session, { name: "get_account_balances", args: {} });
 
         const totalBalance = accts.reduce((s, a) => s + a.balance, 0);
@@ -373,6 +518,7 @@ export function createAgent(existingSession) {
         await delay(200);
         const banks = bankAccounts.list();
         bus.emit("tool_result", { name: "list_bank_accounts", result: banks });
+        localRecentToolResults.set("list_bank_accounts", banks);
         addToolCall(session, { name: "list_bank_accounts", args: {} });
 
         const pendingClaims = claims.list({ status: "approved" });
@@ -382,11 +528,12 @@ export function createAgent(existingSession) {
           ? `You have ${banks.length} bank account(s) on file. Would you like to add another or change your default?`
           : `You don't have a bank account on file for reimbursements.${pendingAmount > 0 ? ` You have $${pendingAmount.toFixed(2)} ready for deposit.` : ""}\n\nWould you like to add one now?`;
 
+        const uiCard = buildAddBankFormCard();
         emitComplete(msg, [
           { id: "add_instant", label: "Connect bank instantly" },
           { id: "add_manual", label: "Enter manually" },
           { id: "done", label: "Not now" },
-        ]);
+        ], uiCard);
         return;
       }
 
@@ -395,6 +542,7 @@ export function createAgent(existingSession) {
         await delay(300);
         const opts = executeTool("get_cobra_options", {});
         bus.emit("tool_result", { name: "get_cobra_options", result: opts });
+        localRecentToolResults.set("get_cobra_options", opts);
         addToolCall(session, { name: "get_cobra_options", args: {} });
 
         const uiCard = [
@@ -427,6 +575,7 @@ export function createAgent(existingSession) {
         await delay(200);
         const accts = accounts.list();
         bus.emit("tool_result", { name: "get_account_balances", result: accts });
+        localRecentToolResults.set("get_account_balances", accts);
         addToolCall(session, { name: "get_account_balances", args: {} });
 
         const active = accts.filter((a) => a.cardStatus === "active");
@@ -450,6 +599,7 @@ export function createAgent(existingSession) {
         await delay(200);
         const txns = transactions.list();
         bus.emit("tool_result", { name: "list_transactions", result: txns });
+        localRecentToolResults.set("list_transactions", txns);
         addToolCall(session, { name: "list_transactions", args: {} });
 
         const recent = txns.slice(0, 6);
@@ -572,13 +722,22 @@ export function createAgent(existingSession) {
     }
 
     function emitComplete(message, actions = [], uiCard = null) {
+      const completionPayload = applyUiPolicy({
+        intent,
+        message,
+        actions,
+        currentCard: uiCard,
+        recentToolResults: localRecentToolResults,
+        session,
+      });
+
       addMessage(session, {
         role: "assistant",
-        content: message,
-        __actions: actions,
-        __uiCard: uiCard,
+        content: completionPayload.message,
+        __actions: completionPayload.actions,
+        __uiCard: completionPayload.ui_card,
       });
-      bus.emit("complete", { message, actions, ui_card: uiCard });
+      bus.emit("complete", completionPayload);
       completeSession(session);
     }
   }
@@ -641,5 +800,460 @@ function buildClaimCard(claim) {
     { key: "c1", type: "KeyValue", props: { label: "Amount", value: `$${claim.amount.toFixed(2)}` }, parentKey: "root" },
     ...(claim.denialReason ? [{ key: "c2", type: "KeyValue", props: { label: "Reason", value: claim.denialReason }, parentKey: "root" }] : []),
     ...(claim.reversalProbability ? [{ key: "c3", type: "StatusPill", props: { label: `${claim.reversalProbability}% reversal rate`, tone: "info" }, parentKey: "root" }] : []),
+  ];
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => stableStringify(v)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function summarizeToolResult(result) {
+  if (result == null) return "no result";
+  if (typeof result === "string") {
+    return result.length > 180 ? `${result.slice(0, 180)}…` : result;
+  }
+  try {
+    const json = JSON.stringify(result);
+    return json.length > 180 ? `${json.slice(0, 180)}…` : json;
+  } catch {
+    const text = String(result);
+    return text.length > 180 ? `${text.slice(0, 180)}…` : text;
+  }
+}
+
+function shouldUseFastLocalPath(userMessage = "") {
+  const text = String(userMessage || "").trim().toLowerCase();
+  if (!text) return false;
+
+  // Keep fast-local to straightforward, low-ambiguity asks only.
+  const pureInfoPatterns = [
+    /\b(balance|balances)\b/,
+    /\btransactions?\b/,
+    /\bclaim status\b/,
+    /\bmy claims?\b/,
+    /\bview all claims?\b/,
+  ];
+
+  if (text.length > 100) return false;
+  return pureInfoPatterns.some((re) => re.test(text));
+}
+
+function getLatestUserMessage(session) {
+  for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+    if (session.messages[i]?.role === "user") {
+      return session.messages[i].content || "";
+    }
+  }
+  return "";
+}
+
+function applyUiPolicy({ intent, message, actions, currentCard, recentToolResults, session }) {
+  const policy = UI_POLICY[intent] || { card: "optional", actions: "optional" };
+  const deterministicCard = buildDeterministicUiCard({
+    intent,
+    currentCard,
+    recentToolResults,
+    session,
+  });
+
+  let resolvedCard = currentCard;
+  if (policy.card === "required") {
+    resolvedCard = deterministicCard;
+  } else if (!isRenderableUiCard(resolvedCard)) {
+    resolvedCard = deterministicCard;
+  }
+
+  let resolvedActions = Array.isArray(actions) ? actions : [];
+  if (policy.actions === "deterministic") {
+    resolvedActions = buildDeterministicActions(intent, {
+      currentActions: resolvedActions,
+      recentToolResults,
+      session,
+    });
+  }
+
+  recordUiPolicyEvent(session, {
+    intent,
+    card_required: policy.card === "required",
+    card_emitted: isRenderableUiCard(resolvedCard),
+    action_mode: policy.actions,
+    action_count: resolvedActions.length,
+    template_id: getUiTemplateId(intent, resolvedCard),
+  });
+
+  return {
+    message: message || "",
+    actions: resolvedActions,
+    ui_card: resolvedCard || null,
+  };
+}
+
+function buildDeterministicUiCard({ intent, currentCard, recentToolResults, session }) {
+  if (intent === "add_bank") {
+    // Product decision: always show the bank form for add-bank flows.
+    return buildAddBankFormCard();
+  }
+
+  if (isRenderableUiCard(currentCard)) return currentCard;
+
+  if (intent === "claim_denied") {
+    const claimsResult =
+      recentToolResults.get("list_claims") ||
+      getLastToolResultByName(session, "list_claims");
+    if (Array.isArray(claimsResult)) {
+      return buildDeniedClaimSummaryCard(claimsResult);
+    }
+  }
+
+  if (intent === "claim_status") {
+    const claimsResult =
+      recentToolResults.get("list_claims") ||
+      getLastToolResultByName(session, "list_claims");
+    if (Array.isArray(claimsResult) && claimsResult.length > 0) {
+      return buildClaimStatusSummaryCard(claimsResult);
+    }
+  }
+
+  if (intent === "balance_check") {
+    const balancesResult =
+      recentToolResults.get("get_account_balances") ||
+      getLastToolResultByName(session, "get_account_balances");
+    if (Array.isArray(balancesResult) && balancesResult.length > 0) {
+      return buildBalancesSummaryCard(balancesResult);
+    }
+  }
+
+  if (intent === "transactions") {
+    const txnsResult =
+      recentToolResults.get("list_transactions") ||
+      getLastToolResultByName(session, "list_transactions");
+    if (Array.isArray(txnsResult) && txnsResult.length > 0) {
+      return buildTransactionsSummaryCard(txnsResult);
+    }
+  }
+
+  return null;
+}
+
+function buildDeterministicActions(intent, { currentActions, recentToolResults, session }) {
+  if (intent === "add_bank") {
+    return [
+      { id: "add_instant", label: "Connect bank instantly" },
+      { id: "add_manual", label: "Enter manually" },
+      { id: "done", label: "Not now" },
+    ];
+  }
+
+  if (intent === "balance_check") {
+    return [
+      { id: "transactions", label: "View recent transactions" },
+      { id: "claims", label: "Check my claims" },
+      { id: "done", label: "I'm all set" },
+    ];
+  }
+
+  if (intent === "transactions") {
+    const txns =
+      recentToolResults.get("list_transactions") ||
+      getLastToolResultByName(session, "list_transactions") ||
+      [];
+    const declinedCount = Array.isArray(txns)
+      ? txns.filter((t) => t?.status === "declined").length
+      : 0;
+
+    return [
+      { id: "balances", label: "View my balances" },
+      ...(declinedCount > 0 ? [{ id: "card_issue", label: "Help with declined transaction" }] : []),
+      { id: "done", label: "Thanks!" },
+    ];
+  }
+
+  if (intent === "claim_status") {
+    return [
+      { id: "view_all", label: "View all claims" },
+      { id: "done", label: "I'm all set" },
+    ];
+  }
+
+  if (intent === "claim_denied") {
+    const claimsList =
+      recentToolResults.get("list_claims") ||
+      getLastToolResultByName(session, "list_claims") ||
+      [];
+    const hasDenied = Array.isArray(claimsList)
+      ? claimsList.some((c) => c?.status === "denied")
+      : false;
+
+    if (hasDenied) {
+      return [
+        { id: "appeal", label: "Upload document & appeal" },
+        { id: "request_doc", label: "Request from provider" },
+        { id: "view_all", label: "View all claims" },
+      ];
+    }
+    return [
+      { id: "view_all", label: "View all claims" },
+      { id: "check_pending", label: "Check pending claims" },
+      { id: "done", label: "I'm all set" },
+    ];
+  }
+
+  return currentActions;
+}
+
+function getUiTemplateId(intent, card) {
+  if (!isRenderableUiCard(card)) return "none";
+  if (intent === "add_bank") return "add_bank_form_card";
+  if (intent === "claim_denied") return "denied_claim_summary_card";
+  if (intent === "claim_status") return "claim_status_summary_card";
+  if (intent === "balance_check") return "balances_summary_card";
+  if (intent === "transactions") return "transactions_summary_card";
+  return "model_generated_card";
+}
+
+function recordUiPolicyEvent(session, event) {
+  if (!session?.context) session.context = {};
+  const list = Array.isArray(session.context.uiPolicyEvents)
+    ? session.context.uiPolicyEvents
+    : [];
+  list.push({
+    timestamp: new Date().toISOString(),
+    ...event,
+  });
+  session.context.uiPolicyEvents = list.slice(-100);
+
+  if (import.meta.env.DEV) {
+    // eslint-disable-next-line no-console
+    console.debug("[UI_POLICY]", event);
+  }
+}
+
+function getLastToolResultByName(session, toolName) {
+  if (!session?.messages?.length || !session?.toolCalls?.length) return null;
+  const idToName = new Map();
+  session.toolCalls.forEach((tc) => {
+    if (tc?.id && tc?.name) idToName.set(tc.id, tc.name);
+  });
+
+  for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+    const msg = session.messages[i];
+    if (msg?.role !== "tool" || !msg.tool_call_id) continue;
+    if (idToName.get(msg.tool_call_id) !== toolName) continue;
+    try {
+      return JSON.parse(msg.content);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function buildDeniedClaimSummaryCard(claimsList) {
+  const denied = claimsList.filter((c) => c.status === "denied");
+  const target = denied[0] || claimsList[0];
+  if (!target) return null;
+
+  const toneMap = { denied: "warning", approved: "success", pending: "info", in_review: "info" };
+  const card = [
+    {
+      key: "root",
+      type: "Card",
+      props: {
+        title: `Claim #${target.id}`,
+        subtitle: target.provider,
+        tone: toneMap[target.status] || "neutral",
+        badge: String(target.status || "unknown").replace("_", " "),
+      },
+      parentKey: null,
+    },
+    {
+      key: "amount",
+      type: "KeyValue",
+      props: { label: "Amount", value: `$${Number(target.amount || 0).toFixed(2)}` },
+      parentKey: "root",
+    },
+  ];
+
+  if (target.denialReason) {
+    card.push({
+      key: "reason",
+      type: "KeyValue",
+      props: { label: "Denial reason", value: target.denialReason },
+      parentKey: "root",
+    });
+  }
+
+  if (typeof target.reversalProbability === "number") {
+    card.push({
+      key: "rev",
+      type: "StatusPill",
+      props: { label: `${target.reversalProbability}% reversal rate`, tone: "info" },
+      parentKey: "root",
+    });
+  }
+
+  return card;
+}
+
+function buildAddBankFormCard() {
+  return [
+    {
+      key: "root",
+      type: "Card",
+      props: { title: "Add Bank Account", subtitle: "Direct-deposit reimbursements", tone: "info" },
+      parentKey: null,
+    },
+    {
+      key: "bank_name",
+      type: "Input",
+      props: { label: "Bank name", placeholder: "Example Bank", valuePath: "bank.bank_name", type: "text" },
+      parentKey: "root",
+    },
+    {
+      key: "acct_type",
+      type: "Select",
+      props: {
+        label: "Account type",
+        valuePath: "bank.account_type",
+        options: [
+          { label: "Checking", value: "checking" },
+          { label: "Savings", value: "savings" },
+        ],
+      },
+      parentKey: "root",
+    },
+    {
+      key: "last4",
+      type: "Input",
+      props: { label: "Last 4 of account number", placeholder: "1234", valuePath: "bank.account_last4", type: "text" },
+      parentKey: "root",
+    },
+    {
+      key: "routing",
+      type: "Input",
+      props: { label: "Routing number (9 digits)", placeholder: "021000021", valuePath: "bank.routing_number", type: "text" },
+      parentKey: "root",
+    },
+    {
+      key: "submit",
+      type: "Button",
+      props: {
+        label: "Add account",
+        variant: "primary",
+        action: { name: "submit_form", params: { form: "bank" } },
+      },
+      parentKey: "root",
+    },
+  ];
+}
+
+function isRenderableUiCard(card) {
+  if (!Array.isArray(card) || card.length === 0) return false;
+  return card.some((n) => n && n.key === "root" && n.parentKey === null && typeof n.type === "string");
+}
+
+function buildClaimStatusSummaryCard(claimsList) {
+  const sorted = [...claimsList].sort((a, b) => {
+    const aTs = new Date(a.updatedAt || a.createdAt || 0).getTime();
+    const bTs = new Date(b.updatedAt || b.createdAt || 0).getTime();
+    return bTs - aTs;
+  });
+  const claim = sorted[0];
+  if (!claim) return null;
+
+  const toneMap = { denied: "warning", approved: "success", pending: "info", in_review: "info" };
+  return [
+    {
+      key: "root",
+      type: "Card",
+      props: {
+        title: `Claim #${claim.id}`,
+        subtitle: claim.provider,
+        tone: toneMap[claim.status] || "neutral",
+        badge: String(claim.status || "unknown").replace("_", " "),
+      },
+      parentKey: null,
+    },
+    {
+      key: "amount",
+      type: "KeyValue",
+      props: { label: "Amount", value: `$${Number(claim.amount || 0).toFixed(2)}` },
+      parentKey: "root",
+    },
+    ...(claim.denialReason
+      ? [
+          {
+            key: "reason",
+            type: "KeyValue",
+            props: { label: "Denial reason", value: claim.denialReason },
+            parentKey: "root",
+          },
+        ]
+      : []),
+  ];
+}
+
+function buildBalancesSummaryCard(accountsList) {
+  const total = accountsList.reduce((sum, a) => sum + Number(a.balance || 0), 0);
+  const card = [
+    {
+      key: "root",
+      type: "Card",
+      props: { title: "Account Balances", subtitle: "Current available funds", tone: "info" },
+      parentKey: null,
+    },
+  ];
+
+  accountsList.forEach((a, idx) => {
+    card.push({
+      key: `bal_${idx}`,
+      type: "KeyValue",
+      props: {
+        label: a.label || a.type || `Account ${idx + 1}`,
+        value: `$${Number(a.balance || 0).toFixed(2)}`,
+      },
+      parentKey: "root",
+    });
+  });
+
+  card.push({ key: "div_total", type: "Divider", props: {}, parentKey: "root" });
+  card.push({
+    key: "total",
+    type: "KeyValue",
+    props: { label: "Total Available", value: `$${total.toFixed(2)}` },
+    parentKey: "root",
+  });
+
+  return card;
+}
+
+function buildTransactionsSummaryCard(txnsList) {
+  const recent = txnsList.slice(0, 6);
+  return [
+    {
+      key: "root",
+      type: "Card",
+      props: { title: "Recent Transactions", subtitle: `Last ${recent.length} transactions`, tone: "neutral" },
+      parentKey: null,
+    },
+    ...recent.map((t, i) => ({
+      key: `txn_${i}`,
+      type: "KeyValue",
+      props: {
+        label: t.merchant || t.description || `Transaction ${i + 1}`,
+        value: `${t.status === "declined" ? "✗ " : ""}$${Number(t.amount || 0).toFixed(2)}`,
+        hint: `${t.category || t.status || ""}${t.timestamp ? ` · ${new Date(t.timestamp).toLocaleDateString()}` : ""}`.trim(),
+      },
+      parentKey: "root",
+    })),
   ];
 }

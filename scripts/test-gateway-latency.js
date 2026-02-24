@@ -29,6 +29,9 @@ if (existsSync(envPath)) {
 const url = process.env.VITE_WEX_AI_GATEWAY_URL || "https://openrouter.ai/api/v1/chat/completions";
 const key = process.env.VITE_WEX_AI_GATEWAY_KEY || "";
 const model = process.env.VITE_WEX_AI_MODEL || "minimax/minimax-m2.5";
+const openRouterProvider = (process.env.VITE_OPENROUTER_PROVIDER || "").trim();
+const allowFallbacks =
+  !["0", "false", "no"].includes(String(process.env.VITE_OPENROUTER_ALLOW_FALLBACKS ?? "true").toLowerCase().trim());
 
 if (!key) {
   console.error("Missing VITE_WEX_AI_GATEWAY_KEY. Set it in .env or the shell.");
@@ -41,8 +44,15 @@ const body = {
   temperature: 0,
 };
 
+if (url.includes("openrouter.ai") && (openRouterProvider || !allowFallbacks)) {
+  body.provider = {};
+  if (openRouterProvider) body.provider.order = [openRouterProvider];
+  if (!allowFallbacks) body.provider.allow_fallbacks = false;
+}
+
 console.log("Request: POST", url);
 console.log("Model:", model);
+if (body.provider) console.log("Provider routing:", JSON.stringify(body.provider));
 console.log("");
 
 const start = performance.now();

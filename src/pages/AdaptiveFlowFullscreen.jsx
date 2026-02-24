@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft,
@@ -129,6 +130,7 @@ const TOOL_LABELS = {
   get_cobra_options: "Getting COBRA options",
   enroll_cobra: "Processing enrollment",
   set_notification: "Setting notification",
+  complete: "Finalizing response",
 };
 
 function toJsonRenderTree(uiCard) {
@@ -320,6 +322,69 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
     setOpenLoops(getOpenLoops());
   }, []);
 
+  const upsertStreamingAssistantMessage = useCallback(({ content, streamId, done = false }) => {
+    if (!content) return;
+    const stableStreamId = streamId || `asst_stream_${Date.now()}`;
+
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m.streamId === stableStreamId);
+      if (idx === -1) {
+        return [
+          ...prev,
+          {
+            id: stableStreamId,
+            streamId: stableStreamId,
+            role: "assistant",
+            text: content,
+            isStreaming: !done,
+          },
+        ];
+      }
+
+      const next = [...prev];
+      next[idx] = {
+        ...next[idx],
+        text: content,
+        isStreaming: !done,
+      };
+      return next;
+    });
+    setIsLoading(false);
+  }, []);
+
+  const finalizeAssistantMessage = useCallback(({ message, actions, ui_card, streamId }) => {
+    setMessages((prev) => {
+      if (streamId) {
+        const idx = prev.findIndex((m) => m.streamId === streamId);
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = {
+            ...next[idx],
+            text: message ?? next[idx].text,
+            actions: actions || [],
+            uiCard: ui_card || null,
+            isStreaming: false,
+          };
+          return next;
+        }
+      }
+
+      return [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          text: message,
+          actions: actions || [],
+          uiCard: ui_card || null,
+        },
+      ];
+    });
+    setIsLoading(false);
+    setActiveToolId(null);
+    refreshOpenLoops();
+  }, [refreshOpenLoops]);
+
   // ---- Create agent and wire events ----
   const getAgent = useCallback(() => {
     if (agentRef.current) return agentRef.current;
@@ -350,33 +415,8 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
       setActiveToolId(null);
     });
 
-    bus.on("text", ({ content }) => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          role: "assistant",
-          text: content,
-        },
-      ]);
-      setIsLoading(false);
-    });
-
-    bus.on("complete", ({ message, actions, ui_card }) => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now(),
-          role: "assistant",
-          text: message,
-          actions: actions || [],
-          uiCard: ui_card || null,
-        },
-      ]);
-      setIsLoading(false);
-      setActiveToolId(null);
-      refreshOpenLoops();
-    });
+    bus.on("text", upsertStreamingAssistantMessage);
+    bus.on("complete", finalizeAssistantMessage);
 
     bus.on("error", ({ message: errMsg }) => {
       setMessages((prev) => [
@@ -475,16 +515,8 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
         setToolCalls((prev) => prev.map((tc) => (tc.id === id || tc.name === name) && tc.result === null ? { ...tc, result } : tc));
         setActiveToolId(null);
       });
-      bus.on("text", ({ content }) => {
-        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: content }]);
-        setIsLoading(false);
-      });
-      bus.on("complete", ({ message, actions, ui_card }) => {
-        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: message, actions: actions || [], uiCard: ui_card || null }]);
-        setIsLoading(false);
-        setActiveToolId(null);
-        refreshOpenLoops();
-      });
+      bus.on("text", upsertStreamingAssistantMessage);
+      bus.on("complete", finalizeAssistantMessage);
       bus.on("error", ({ message: errMsg }) => {
         setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: errMsg || "Something went wrong.", isError: true }]);
         setIsLoading(false);
@@ -498,7 +530,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
         setActiveToolId(null);
       });
     }
-  }, [refreshOpenLoops]);
+  }, [refreshOpenLoops, finalizeAssistantMessage, upsertStreamingAssistantMessage]);
 
   // ---- Handlers ----
 
@@ -509,6 +541,20 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
       onViewChange?.("drafts-index");
     }
   }, [onClose, onViewChange]);
+
+  // Back: from conversation → assistant home (goal picker); from assistant home → close/exit
+  const handleBack = useCallback(() => {
+    if (messages.length > 0) {
+      setShowPicker(true);
+      setMessages([]);
+      setToolCalls([]);
+      setActiveToolId(null);
+      setInput("");
+      refreshOpenLoops();
+    } else {
+      handleClose();
+    }
+  }, [messages.length, handleClose, refreshOpenLoops]);
 
   const handleReset = useCallback(() => {
     agentRef.current?.reset();
@@ -631,12 +677,8 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
         setToolCalls((prev) => prev.map((tc) => (tc.id === id || tc.name === name) && tc.result === null ? { ...tc, result } : tc));
         setActiveToolId(null);
       });
-      bus.on("complete", ({ message, actions, ui_card }) => {
-        setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: message, actions: actions || [], uiCard: ui_card || null }]);
-        setIsLoading(false);
-        setActiveToolId(null);
-        refreshOpenLoops();
-      });
+      bus.on("text", upsertStreamingAssistantMessage);
+      bus.on("complete", finalizeAssistantMessage);
       bus.on("error", ({ message: errMsg }) => {
         setMessages((prev) => [...prev, { id: Date.now(), role: "assistant", text: errMsg || "Something went wrong.", isError: true }]);
         setIsLoading(false);
@@ -670,7 +712,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
         },
       ]);
     },
-    [refreshOpenLoops],
+    [refreshOpenLoops, finalizeAssistantMessage, upsertStreamingAssistantMessage],
   );
 
   const handleDismissLoop = useCallback(
@@ -705,7 +747,23 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
 
   // ---- Derived state ----
   const hasConversation = messages.length > 0;
-  const recentTools = toolCalls.slice(-6);
+
+  // Deduplicate tool calls by name: keep the last entry per tool name plus a count.
+  // This prevents the sidebar from showing 5 identical "Checking claims" rows when
+  // the agent calls the same tool multiple times in a loop.
+  const recentTools = (() => {
+    const byName = new Map();
+    for (const tc of toolCalls) {
+      const existing = byName.get(tc.name);
+      byName.set(tc.name, {
+        ...tc,
+        count: existing ? existing.count + 1 : 1,
+        // A pending result on the latest call wins; otherwise keep the last resolved result
+        result: tc.result !== null ? tc.result : existing?.result ?? null,
+      });
+    }
+    return [...byName.values()].slice(-6);
+  })();
 
   // ---------------------------------------------------------------------------
   // Render
@@ -721,7 +779,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
       <header className="flex items-center justify-between px-3 py-3 sm:px-6 sm:py-4 border-b border-white/20 bg-white/60 backdrop-blur-xl shadow-sm relative z-10">
         <div className="flex items-center gap-3 sm:gap-4">
           <button
-            onClick={handleClose}
+            onClick={handleBack}
             className="p-2 rounded-xl hover:bg-[#EDF1FF] transition-colors"
             title="Back"
           >
@@ -950,6 +1008,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
                               }`}
                             >
                               <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
                                 components={{
                                   p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
                                   strong: ({ children }) => <strong className="font-bold">{children}</strong>,
@@ -957,6 +1016,22 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
                                   ul: ({ children }) => <ul className="list-disc pl-4 space-y-0.5 my-1">{children}</ul>,
                                   ol: ({ children }) => <ol className="list-decimal pl-4 space-y-0.5 my-1">{children}</ol>,
                                   li: ({ children }) => <li>{children}</li>,
+                                  table: ({ children }) => (
+                                    <div className="my-3 overflow-x-auto">
+                                      <table className="min-w-full border-collapse text-sm">{children}</table>
+                                    </div>
+                                  ),
+                                  thead: ({ children }) => <thead className="bg-[#EDF1FF]/80">{children}</thead>,
+                                  tbody: ({ children }) => <tbody>{children}</tbody>,
+                                  tr: ({ children }) => <tr className="border-b border-[#E1E8FF]">{children}</tr>,
+                                  th: ({ children }) => (
+                                    <th className="px-3 py-2 text-left font-semibold text-[#172DA1] whitespace-nowrap">
+                                      {children}
+                                    </th>
+                                  ),
+                                  td: ({ children }) => (
+                                    <td className="px-3 py-2 text-[#172DA1] align-top">{children}</td>
+                                  ),
                                   code: ({ children }) => <code className="bg-[#EDF1FF] px-1 py-0.5 rounded text-xs font-mono">{children}</code>,
                                 }}
                               >
@@ -1117,7 +1192,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
                 <div className="flex items-center gap-2 mb-3">
                   <Database className="w-4 h-4 text-[#1C6EFF]" />
                   <h4 className="text-[14px] font-semibold text-[#172DA1]">
-                    Tool Calls ({toolCalls.length})
+                    Tool Calls ({recentTools.length})
                   </h4>
                 </div>
                 {recentTools.length === 0 ? (
@@ -1126,7 +1201,7 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
                   <ul className="flex flex-col gap-2.5">
                     {recentTools.map((tc) => (
                       <li
-                        key={tc.id}
+                        key={tc.name}
                         className="flex items-center gap-3 text-[13px]"
                       >
                         {tc.result === null ? (
@@ -1136,9 +1211,14 @@ export default function AdaptiveFlowFullscreen({ onViewChange, onClose, initialG
                         ) : (
                           <CheckCircle2 className="w-4 h-4 text-[#00C48C] flex-shrink-0" />
                         )}
-                        <span className="text-[#5D688C] truncate">
+                        <span className="text-[#5D688C] truncate flex-1">
                           {TOOL_LABELS[tc.name] || tc.name}
                         </span>
+                        {tc.count > 1 && (
+                          <span className="text-[10px] font-medium text-[#9BA8CC] bg-[#EEF1FA] rounded-full px-1.5 py-0.5 flex-shrink-0">
+                            ×{tc.count}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>

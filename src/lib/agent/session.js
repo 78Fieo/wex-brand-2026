@@ -63,8 +63,52 @@ export function addToolCall(session, toolCall) {
   return session;
 }
 
-export function getMessagesForLLM(session, maxMessages = 30) {
-  return session.messages.slice(-maxMessages);
+function compactToolPayload(value, depth = 0) {
+  if (depth > 3) return "[trimmed]";
+
+  if (Array.isArray(value)) {
+    const maxItems = 4;
+    if (value.length <= maxItems) {
+      return value.map((item) => compactToolPayload(item, depth + 1));
+    }
+    return {
+      items: value.slice(0, maxItems).map((item) => compactToolPayload(item, depth + 1)),
+      truncated_count: value.length - maxItems,
+    };
+  }
+
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [key, v] of Object.entries(value)) {
+      out[key] = compactToolPayload(v, depth + 1);
+    }
+    return out;
+  }
+
+  return value;
+}
+
+export function getMessagesForLLM(session, maxMessages = 16) {
+  return session.messages.slice(-maxMessages).map((msg) => {
+    if (msg?.role === "tool" && typeof msg.content === "string") {
+      try {
+        const parsed = JSON.parse(msg.content);
+        return {
+          ...msg,
+          // Keep tool context compact but syntactically valid for the model.
+          content: JSON.stringify(compactToolPayload(parsed)),
+        };
+      } catch {
+        // If payload is not valid JSON, keep a bounded raw preview.
+      }
+
+      return {
+        ...msg,
+        content: msg.content.length > 1200 ? `${msg.content.slice(0, 1200)}…` : msg.content,
+      };
+    }
+    return msg;
+  });
 }
 
 // ---------------------------------------------------------------------------

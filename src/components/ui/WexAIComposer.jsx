@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Sparkles, Mic, Paperclip, Send, X, ArrowRight } from "lucide-react";
 import { JSONUIProvider, Renderer, flatToTree } from "@json-render/react";
 import { jsonRenderRegistry } from "../json-render/registry";
@@ -374,6 +375,7 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                 <div className={`text-sm leading-relaxed ${m.role === "user" ? "text-[#172DA1] font-medium" : "text-[#5D688C]"}`}>
                   {m.role === "assistant" ? (
                     <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
                       components={{
                         p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
                         strong: ({ children }) => <strong className="font-bold text-[#172DA1]">{children}</strong>,
@@ -381,6 +383,22 @@ export function WexAIComposer({ mood = "modernist", className = "", hideChips = 
                         ul: ({ children }) => <ul className="list-disc pl-4 space-y-0.5 my-1">{children}</ul>,
                         ol: ({ children }) => <ol className="list-decimal pl-4 space-y-0.5 my-1">{children}</ol>,
                         li: ({ children }) => <li>{children}</li>,
+                        table: ({ children }) => (
+                          <div className="my-3 overflow-x-auto">
+                            <table className="min-w-full border-collapse text-sm">{children}</table>
+                          </div>
+                        ),
+                        thead: ({ children }) => <thead className="bg-[#EDF1FF]">{children}</thead>,
+                        tbody: ({ children }) => <tbody>{children}</tbody>,
+                        tr: ({ children }) => <tr className="border-b border-[#E1E8FF]">{children}</tr>,
+                        th: ({ children }) => (
+                          <th className="px-3 py-2 text-left font-semibold text-[#172DA1] whitespace-nowrap">
+                            {children}
+                          </th>
+                        ),
+                        td: ({ children }) => (
+                          <td className="px-3 py-2 text-[#5D688C] align-top">{children}</td>
+                        ),
                         code: ({ children }) => <code className="bg-[#EDF1FF] text-[#172DA1] px-1 py-0.5 rounded text-xs font-mono">{children}</code>,
                       }}
                     >

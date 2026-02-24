@@ -5,9 +5,9 @@
  *   thinking        — agent is processing
  *   tool_call       — { name, args }
  *   tool_result     — { name, result }
- *   text            — { content }
+ *   text            — { content, streamId?, done? }
  *   ui_card         — { card }   (json-render flat array)
- *   complete        — { message, actions?, ui_card? }
+ *   complete        — { message, actions?, ui_card?, streamId? }
  *   error           — { message }
  */
 
